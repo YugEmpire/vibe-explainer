@@ -1,0 +1,281 @@
+"""Command line entry point: `aice`.
+
+  aice explain            explain your uncommitted changes (any agent, any editor)
+  aice doctor             check your setup
+  aice hook capture|stop  used by the Claude Code plugin; reads hook JSON on stdin
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+import webbrowser
+from pathlib import Path
+
+from . import __version__, git, store
+from .diff import parse_unified_diff
+from .errors import AiceError
+from .models import ChangeSet
+from .pipeline import run
+from .providers import NESTED_ENV, AnthropicProvider, ClaudeCliProvider, choose_provider
+from .render import to_html, to_markdown
+
+
+# ---------------------------------------------------------------- reports
+
+def write_report(changes: ChangeSet, stem: Path) -> Path:
+    report = run(changes, choose_provider())
+    html_path = stem.with_suffix(".html")
+    html_path.write_text(to_html(report), encoding="utf-8")
+    stem.with_suffix(".md").write_text(to_markdown(report), encoding="utf-8")  # written last: marks "done"
+    latest = stem.parent.parent / "latest.html"
+    shutil.copyfile(html_path, latest)
+    return html_path
+
+
+def _placeholder(path: Path, title: str, body: str) -> None:
+    path.write_text(
+        "<!doctype html><meta charset='utf-8'><meta http-equiv='refresh' content='5'>"
+        f"<title>{html.escape(title)}</title><body style='font:16px/1.5 system-ui;max-width:640px;margin:60px auto;padding:0 20px'>"
+        f"<h1>{html.escape(title)}</h1><p>{html.escape(body)}</p></body>",
+        encoding="utf-8",
+    )
+
+
+# ---------------------------------------------------------------- hooks
+
+def _read_hook_input() -> dict:
+    try:
+        raw = sys.stdin.read()
+        return json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        return {}
+
+
+def _disabled() -> bool:
+    return bool(os.environ.get(NESTED_ENV) or os.environ.get("AICE_DISABLE"))
+
+
+def hook_capture(data: dict) -> int:
+    """UserPromptSubmit: remember the prompt and a snapshot of the code right now."""
+    if _disabled():
+        return 0
+    cwd = data.get("cwd") or os.getcwd()
+    try:
+        root = git.repo_root(cwd)
+    except AiceError:
+        return 0  # not a git project: stay silent, never block the user's prompt
+    session = str(data.get("session_id") or "default")
+    path = store.pending_path(root, session)
+    pending = store.read_json(path)
+    prompt = str(data.get("prompt") or "")
+    if pending:  # a follow-up while the agent is still working: keep the first snapshot
+        pending.setdefault("prompts", []).append(prompt)
+    else:
+        try:
+            tree = git.snapshot(root)
+        except AiceError as exc:
+            store.log(root, f"capture failed: {exc}")
+            return 0
+        pending = {"before_tree": tree, "prompts": [prompt], "agent": "Claude Code", "started": time.time()}
+    store.write_json(path, pending)
+    return 0
+
+
+def hook_stop(data: dict, sync: bool = False) -> int:
+    """Stop: if the agent changed code since the prompt, build the report in the background."""
+    if _disabled() or data.get("stop_hook_active"):
+        return 0
+    cwd = data.get("cwd") or os.getcwd()
+    try:
+        root = git.repo_root(cwd)
+    except AiceError:
+        return 0
+    session = str(data.get("session_id") or "default")
+    ppath = store.pending_path(root, session)
+    pending = store.read_json(ppath)
+    if not pending:
+        return 0
+    try:
+        after = git.snapshot(root)
+    except AiceError as exc:
+        store.log(root, f"stop snapshot failed: {exc}")
+        return 0
+    ppath.unlink(missing_ok=True)
+    if after == pending["before_tree"]:
+        return 0  # the agent only talked; nothing to explain
+
+    stem = store.new_report_stem(root)
+    job = {"root": root, "before": pending["before_tree"], "after": after,
+           "prompts": pending.get("prompts", []), "agent": pending.get("agent", "Claude Code"),
+           "stem": str(stem)}
+    job_path = stem.with_suffix(".job.json")
+    store.write_json(job_path, job)
+    html_path = stem.with_suffix(".html")
+    _placeholder(html_path, "Explaining the change…",
+                 "This page refreshes by itself. The report usually takes under two minutes.")
+
+    if sync or os.environ.get("AICE_SYNC"):
+        run_job(job_path)
+    else:
+        _spawn_worker(job_path)
+    rel = Path(os.path.relpath(html_path, cwd)).as_posix()
+    print(json.dumps({"systemMessage": f"AI Code Explainer: writing a plain-English report of this change to {rel}"}))
+    return 0
+
+
+def _spawn_worker(job_path: Path) -> None:
+    cmd = [sys.executable, "-m", "aice.cli", "worker", str(job_path)]
+    env = dict(os.environ)
+    src = str(Path(__file__).resolve().parent.parent)
+    env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+    kwargs: dict = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(cmd, **kwargs)
+
+
+def run_job(job_path: Path) -> int:
+    job = store.read_json(job_path)
+    if not job:
+        return 1
+    root, stem = job["root"], Path(job["stem"])
+    try:
+        diff_text = git.diff_trees(root, job["before"], job["after"])
+        changes = ChangeSet(prompts=job.get("prompts", []), files=parse_unified_diff(diff_text),
+                            repo_root=root, agent=job.get("agent", "unknown"), raw_diff=diff_text)
+        write_report(changes, stem)
+        store.log(root, f"report written: {stem.with_suffix('.html')}")
+        return 0
+    except Exception as exc:  # the report page must never be left spinning
+        store.log(root, "report failed:\n" + traceback.format_exc())
+        _placeholder(stem.with_suffix(".html"), "The report couldn't be made",
+                     f"{exc}. Details are in .explainer/logs/aice.log.")
+        return 1
+    finally:
+        job_path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- explain (manual)
+
+def cmd_explain(args) -> int:
+    cwd = os.getcwd()
+    prompt = args.prompt or ""
+    if args.prompt_file:
+        prompt = Path(args.prompt_file).read_text(encoding="utf-8")
+    if args.diff_file:
+        diff_text = Path(args.diff_file).read_text(encoding="utf-8")
+        try:
+            root = git.repo_root(cwd)
+        except AiceError:
+            root = cwd
+    else:
+        root = git.repo_root(cwd)
+        if git.has_head(root):
+            before = git.resolve_tree(root, args.base)
+        else:
+            before = git.EMPTY_TREE  # no commits yet: everything counts as new
+        diff_text = git.diff_trees(root, before, git.snapshot(root))
+    changes = ChangeSet(prompts=[prompt] if prompt else [], files=parse_unified_diff(diff_text),
+                        repo_root=root, agent=args.agent, raw_diff=diff_text)
+    if not changes.files:
+        print("Nothing has changed since " + (args.base if not args.diff_file else "that diff") + ", so there's nothing to explain.")
+        return 0
+    stem = Path(args.out) / time.strftime("%Y%m%d-%H%M%S") if args.out else store.new_report_stem(root)
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Explaining {len(changes.files)} changed file(s)…", file=sys.stderr)
+    html_path = write_report(changes, stem)
+    print(f"Report: {html_path}")
+    if args.open:
+        webbrowser.open(html_path.resolve().as_uri())
+    return 0
+
+
+# ---------------------------------------------------------------- doctor
+
+def cmd_doctor(_args) -> int:
+    ok = True
+
+    def line(good: bool, text: str) -> None:
+        nonlocal ok
+        ok = ok and good
+        print(("  OK   " if good else "  FIX  ") + text)
+
+    print(f"AI Code Explainer {__version__}")
+    line(sys.version_info >= (3, 10), f"Python {sys.version.split()[0]} (needs 3.10 or newer)")
+    has_git = shutil.which("git") is not None
+    line(has_git, "Git is installed" if has_git else "Git is missing: install it from https://git-scm.com/downloads")
+    if has_git:
+        try:
+            line(True, f"This folder is a git project: {git.repo_root(os.getcwd())}")
+        except AiceError:
+            line(False, "This folder isn't a git project: run `git init` here")
+    api = AnthropicProvider()
+    cli = ClaudeCliProvider()
+    print(("  OK   " if api.available() else "  --   ") + "Anthropic API (SDK + key or `ant auth login`)")
+    print(("  OK   " if cli.available() else "  --   ") + "Claude Code CLI (`claude`) for explanations with your Claude login")
+    try:
+        p = choose_provider()
+        print(f"  ->   AI explanations will use: {p.name}" + ("" if p.name != "none" else
+              " (no AI found: you'll get code checks only)"))
+    except AiceError as exc:
+        line(False, str(exc))
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- main
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="aice", description="Explain AI-written code in plain English.")
+    parser.add_argument("--version", action="version", version=f"aice {__version__}")
+    sub = parser.add_subparsers(dest="cmd")
+
+    ex = sub.add_parser("explain", help="explain the changes in this git project")
+    ex.add_argument("--prompt", help="what you asked the AI for")
+    ex.add_argument("--prompt-file", help="read the prompt from a file")
+    ex.add_argument("--base", default="HEAD", help="compare against this commit (default: HEAD)")
+    ex.add_argument("--diff-file", help="explain this unified diff instead of the working folder")
+    ex.add_argument("--agent", default="unknown", help="which AI wrote the code (shown in the report)")
+    ex.add_argument("--out", help="folder for the report (default: .explainer/reports)")
+    ex.add_argument("--open", action="store_true", help="open the report in your browser")
+
+    sub.add_parser("doctor", help="check your setup")
+    hk = sub.add_parser("hook", help="(used by the Claude Code plugin)")
+    hk.add_argument("event", choices=["capture", "stop"])
+    wk = sub.add_parser("worker", help=argparse.SUPPRESS)
+    wk.add_argument("job")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "explain":
+            return cmd_explain(args)
+        if args.cmd == "doctor":
+            return cmd_doctor(args)
+        if args.cmd == "hook":
+            data = _read_hook_input()
+            try:
+                return hook_capture(data) if args.event == "capture" else hook_stop(data)
+            except Exception:  # a hook must never break the user's session
+                return 0
+        if args.cmd == "worker":
+            return run_job(Path(args.job))
+        parser.print_help()
+        return 0
+    except AiceError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

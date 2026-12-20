@@ -1,0 +1,27 @@
+{
+  "description": "AI Code Explainer: remember each prompt and a snapshot of the code, then explain what changed when Claude finishes.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/aice-hook\" capture",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/aice-hook\" stop",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
