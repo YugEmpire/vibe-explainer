@@ -107,3 +107,12 @@ def test_abstract_and_tests_are_not_flagged(repo):
     found = kinds(slop.scan(changes_between(repo, before)))
     assert ("stub", "run") not in found
     assert ("never_called", "test_something") not in found
+
+
+def test_copy_of_function_in_another_unchanged_file(repo):
+    repo.write("utils.py", "def tidy(s):\n    s = s.strip()\n    return s.lower()\n")
+    repo.commit()
+    before = snap(repo)
+    repo.write("new.py", "def clean_name(s):\n    s = s.strip()\n    return s.lower()\n")
+    found = kinds(slop.scan(changes_between(repo, before)))
+    assert "utils.py" in found[("duplicate", "clean_name")].evidence

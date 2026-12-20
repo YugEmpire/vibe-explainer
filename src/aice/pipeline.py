@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 
 from . import slop
 from .diff import numbered_diff
 from .errors import ProviderError
+from .learning import Learner
 from .models import ChangeSet, Finding
 from .prompt import OUTPUT_SCHEMA, build_user_message
 from .providers import NoProvider, Provider
@@ -22,7 +24,8 @@ TEMPLATES = {
     "stub": "`{symbol}` looks like a finished piece of code but is empty inside, so it does nothing yet.",
     "duplicate": "`{symbol}` is a copy of code that already exists. If one copy gets fixed, the other won't.",
     "swallowed_error": "When something goes wrong here, the error is hidden instead of reported, so you'd never know.",
-    "debug_leftover": "This prints a debugging message. It was useful while building, but the app doesn't need it.",
+    "debug_leftover": "This prints a debugging message. It was useful while building, but the app may not need it.",
+    "unused_variable": "`{symbol}` is given a value that nothing ever reads.",
     "placeholder": "The AI left a note or stand-in here, which usually means something is unfinished or fake.",
     "hardcoded_secret": "A password or secret key is written straight into the code, where anyone who sees the code can read it.",
     "unused_dependency": "The package `{symbol}` was added to your project, but no code uses it.",
@@ -49,6 +52,7 @@ class Report:
     problems: list[str] = field(default_factory=list)  # what the verify step dropped
     uncovered: dict[str, list[int]] = field(default_factory=dict)
     skipped_files: list[str] = field(default_factory=list)
+    level: str = ""  # the learner's level when this report was made
 
 
 def _fill_templates(findings: list[Finding], ai: dict[str, str]) -> None:
@@ -56,7 +60,8 @@ def _fill_templates(findings: list[Finding], ai: dict[str, str]) -> None:
         f.plain_english = ai.get(f.id) or TEMPLATES.get(f.kind, f.evidence).format(symbol=f.symbol)
 
 
-def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2) -> Report:
+def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2,
+        learner: Learner | None = None) -> Report:
     findings = slop.scan(changes)
     report = Report(changes=changes, findings=findings, explanation=None,
                     provider=provider.name, model=getattr(provider, "model", "") or "")
@@ -76,9 +81,11 @@ def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2) -> Report
     diff_text = mask_secrets(diff_text)
 
     if isinstance(provider, NoProvider):
+        how = ("add an ANTHROPIC_API_KEY secret to this repository" if os.environ.get("GITHUB_ACTIONS")
+               else "sign in to Claude Code (the `claude` command) or set ANTHROPIC_API_KEY")
         report.notes.append(
             "AI explanations are off, so this report shows only what the code checker found. "
-            "To turn them on, sign in to Claude Code (the `claude` command) or set ANTHROPIC_API_KEY."
+            f"To turn them on, {how}."
         )
         _fill_templates(findings, {})
         return report
@@ -86,7 +93,9 @@ def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2) -> Report
     feedback = None
     for attempt in range(1, max_attempts + 1):
         try:
-            result = provider.complete(build_user_message(changes, diff_text, findings, feedback))
+            result = provider.complete(build_user_message(
+                changes, diff_text, findings, feedback,
+                learner.prompt_block() if learner is not None else None))
         except ProviderError as exc:
             report.notes.append(f"The AI explanation couldn't be made: {exc} The code checks below still ran.")
             break
@@ -99,6 +108,10 @@ def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2) -> Report
         if (errors or v.needs_retry or too_thin) and attempt < max_attempts:
             feedback = "\n".join(f"- {e}" for e in errors[:20]) + "\n" + retry_feedback(v)
             continue
+        if learner is not None:
+            # Encode the rule twice: the AI is told, and code removes known words anyway.
+            v.data["glossary"] = [g for g in v.data["glossary"] if not learner.is_known(g["term"])]
+            report.level = learner.level()
         report.explanation = v.data
         report.problems = v.problems
         report.uncovered = v.uncovered

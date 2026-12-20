@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (2026-12-20)
+
+- Learning memory: words you mark as known (button in the report, `aice learn`, or `/ai-code-explainer:learned`) are never defined again; words seen 3+ times count as familiar; your level (beginner, getting there, confident) sets how much detail you get.
+- GitHub Action for Lovable, Bolt and any repo on GitHub: explains every pull request (one comment, kept up to date) and every push (run summary), with the full report as a download.
+- JavaScript/TypeScript: empty and "not implemented" functions, copies of existing functions, values nobody reads.
+- New languages: Go, Rust, Java, Kotlin, C#, PHP, Ruby and Swift (hidden errors, stubs, debug leftovers, functions nothing uses).
+- Copies are now found against functions anywhere in the project, not only in changed files.
+- Settings files (`~/.aice/config.json`, `.aice.json`), a list of all reports (`.explainer/index.html`), `aice open`, and a plugin icon.
+
 ## 0.1.0 (2026-12-20)
 
 First release.

@@ -10,7 +10,7 @@
     {
       "name": "ai-code-explainer",
       "description": "Plain-English reports on the code Claude Code writes, with intent checks and slop flags.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "source": "./",
       "category": "productivity"
     }

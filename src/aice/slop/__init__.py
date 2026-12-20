@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Callable
 
 from ..models import ChangeSet, Finding
-from . import common, js, python
+from . import common, js, other, python
 
 Scanner = Callable[[ChangeSet, "IdMaker"], list[Finding]]
 
@@ -27,7 +27,7 @@ class IdMaker:
 def scan(changes: ChangeSet) -> list[Finding]:
     ids = IdMaker()
     findings: list[Finding] = []
-    for scanner in (python.scan, js.scan, common.scan):
+    for scanner in (python.scan, js.scan, other.scan, common.scan):
         try:
             findings.extend(scanner(changes, ids))
         except Exception as exc:  # a broken scanner must not sink the report

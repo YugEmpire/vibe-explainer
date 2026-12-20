@@ -10,6 +10,7 @@ import re
 from pathlib import PurePosixPath
 
 from .. import git
+from .textcode import blank_strings_and_comments, line_of, matching_brace, normalise_body
 from ..models import ChangeSet, FileChange, Finding
 
 JS_EXT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
@@ -66,8 +67,110 @@ def _bound_names(clause: str) -> list[str]:
     return [n for n in names if re.fullmatch(r"[A-Za-z_$][\w$]*", n)]
 
 
+_BODY_START_RE = re.compile(
+    r"(?:function\s*\*?\s*(?P<f>[A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{=]+)?\{)"
+    r"|(?:(?:const|let|var)\s+(?P<a>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+)?=>\s*\{)"
+    r"|(?:^[ \t]+(?:async\s+|static\s+|private\s+|public\s+|protected\s+)*(?P<m>[A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{;]+)?\{)",
+    re.MULTILINE,
+)
+_NOT_METHODS = {"if", "for", "while", "switch", "catch", "function", "return", "with", "else", "do", "try"}
+_VAR_RE = re.compile(r"^[ \t]*(?P<export>export\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?P<rhs>.*)$")
+_NOT_IMPLEMENTED_RE = re.compile(r"throw\s+new\s+\w*Error\(\s*['\"`][^'\"`]*(not\s+implemented|todo|implement)", re.I)
+
+
+def _functions(text: str, clean: str):
+    """Yield (name, def_line, body_start, body_end, raw_body) for named functions."""
+    for m in _BODY_START_RE.finditer(clean):
+        name = m.group("f") or m.group("a") or m.group("m")
+        if not name or name in _NOT_METHODS:
+            continue
+        open_i = m.end() - 1
+        close_i = matching_brace(clean, open_i)
+        if close_i == -1:
+            continue
+        yield name, line_of(clean, m.start("f") if m.group("f") else m.start("a") if m.group("a") else m.start("m")), \
+            open_i, close_i, text[open_i + 1:close_i]
+
+
+def _body_checks(f, text: str, added: set[int], bodies: dict, ids) -> list[Finding]:
+    out: list[Finding] = []
+    clean = blank_strings_and_comments(text, "ts")
+    for name, def_line, open_i, close_i, raw_body in _functions(text, clean):
+        clean_body = clean[open_i + 1:close_i]
+        body_norm = normalise_body(clean_body)
+        statements = clean_body.count(";") + clean_body.count("\n")
+        if def_line in added:
+            if not body_norm or (len(body_norm) < 120 and _NOT_IMPLEMENTED_RE.search(raw_body)):
+                out.append(Finding(
+                    id=ids(), kind="stub", file=f.path, line=def_line, symbol=name,
+                    evidence=f"`{name}` has a name and a shape but no real code inside.",
+                    safety="check_first",
+                    reason="It looks finished but does nothing, so whatever relies on it won't work.",
+                ))
+                continue
+            if statements >= 2 and len(body_norm) > 40:
+                if body_norm in bodies and bodies[body_norm][2] != name:
+                    ofile, oline, oname = bodies[body_norm]
+                    out.append(Finding(
+                        id=ids(), kind="duplicate", file=f.path, line=def_line, symbol=name,
+                        evidence=f"`{name}` has exactly the same code inside as `{oname}` ({ofile} line {oline}).",
+                        safety="check_first",
+                        reason="Two copies of the same code drift apart when only one gets fixed.",
+                    ))
+                    continue
+            if statements >= 2 and len(body_norm) > 40:
+                bodies.setdefault(body_norm, (f.path, def_line, name))
+    return out
+
+
+def _unused_vars(f, text: str, added: set[int], ids) -> list[Finding]:
+    out: list[Finding] = []
+    clean = blank_strings_and_comments(text, "ts")
+    lines = text.splitlines()
+    for no in sorted(added):
+        if no - 1 >= len(lines):
+            continue
+        m = _VAR_RE.match(lines[no - 1])
+        if not m or m.group("export") or m.group("name").startswith("_"):
+            continue
+        name = m.group("name")
+        uses = len(re.findall(rf"(?<![\w$.]){re.escape(name)}(?![\w$])", clean))
+        if uses <= 1:  # only the declaration itself
+            has_call = "(" in m.group("rhs") or "await" in m.group("rhs")
+            out.append(Finding(
+                id=ids(), kind="unused_variable", file=f.path, line=no, symbol=name,
+                evidence=f"`{name}` is given a value but never used.",
+                safety="check_first" if has_call else "safe_to_remove",
+                reason=("Removing the whole line would also stop the call on its right-hand side from running."
+                        if has_call else "Nothing in this file reads it."),
+            ))
+    return out
+
+
+def _collect_existing(changes: ChangeSet, bodies: dict) -> None:
+    """Remember functions that already exist in the project, so new copies of them get caught."""
+    added_by_path = {f.path: f.added_line_numbers() for f in changes.files if _is_js(f)}
+    for path in git.list_files(changes.repo_root, tuple(JS_EXT)):
+        if "node_modules/" in path or path.endswith((".min.js", ".d.ts")):
+            continue
+        text = git.read_file(changes.repo_root, path)
+        if text is None or len(text) > 300_000:
+            continue
+        added = added_by_path.get(path, set())
+        clean = blank_strings_and_comments(text, "ts")
+        for name, def_line, open_i, close_i, _raw in _functions(text, clean):
+            if def_line in added:
+                continue
+            body = clean[open_i + 1:close_i]
+            norm = normalise_body(body)
+            if body.count(";") + body.count("\n") >= 2 and len(norm) > 40:
+                bodies.setdefault(norm, (path, def_line, name))
+
+
 def scan(changes: ChangeSet, ids) -> list[Finding]:
     findings: list[Finding] = []
+    bodies: dict[str, tuple[str, int, str]] = {}
+    _collect_existing(changes, bodies)
     for f in changes.files:
         if not _is_js(f):
             continue
@@ -129,9 +232,14 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                             if alone else "It's mixed into other code on the same line, so remove it carefully."),
                 ))
 
-        # 4. Errors that disappear silently
+        # 4. Empty or copied functions, values nobody reads
+        findings.extend(_body_checks(f, text, added, bodies, ids))
+        findings.extend(_unused_vars(f, text, added, ids))
+
+        # 5. Errors that disappear silently
+        clean_all = blank_strings_and_comments(text, "ts")
         for rx in (_EMPTY_CATCH_RE, _PROMISE_CATCH_RE):
-            for m in rx.finditer(text):
+            for m in rx.finditer(clean_all if rx is _EMPTY_CATCH_RE else text):
                 line_no = _line_of(text, m.start())
                 if line_no in added:
                     findings.append(Finding(

@@ -100,13 +100,27 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
             ))
             continue
         parsed.append((f, added, source, tree))
-        # Remember functions that already existed, so new copies of them get caught.
+
+    # Remember functions that already exist anywhere in the project, so new copies get caught.
+    added_by_path = {f.path: a for f, a, _s, _t in parsed}
+    trees_by_path = {f.path: t for f, _a, _s, t in parsed}
+    for path in git.list_files(changes.repo_root, (".py",)):
+        tree = trees_by_path.get(path)
+        if tree is None:
+            src = git.read_file(changes.repo_root, path)
+            if src is None or len(src) > 300_000:
+                continue
+            try:
+                tree = ast.parse(src)
+            except SyntaxError:
+                continue
+        added = added_by_path.get(path, set())
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno not in added:
                 body = _body_without_docstring(node.body)
                 if len(body) >= 2:
                     bodies.setdefault(ast.dump(ast.Module(body=body, type_ignores=[])),
-                                      (f.path, node.lineno, node.name))
+                                      (path, node.lineno, node.name))
 
     for f, added, source, tree in parsed:
         lines = source.splitlines()
@@ -168,7 +182,8 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                             evidence=f"The {kind_word} `{name}` is defined here but never used anywhere.",
                             safety="safe_to_remove" if safe else "check_first", reason=why,
                         ))
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not _is_abstract(node):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not _is_abstract(node) \
+                        and not is_test:
                     body = _body_without_docstring(node.body)
                     if not body or all(_is_empty_stmt(s) for s in body) or (
                         len(body) == 1 and _raises_not_implemented(body[0])

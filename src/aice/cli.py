@@ -19,25 +19,50 @@ import traceback
 import webbrowser
 from pathlib import Path
 
-from . import __version__, git, store
+from . import __version__, config, git, store
+from .learning import Learner
 from .diff import parse_unified_diff
 from .errors import AiceError
 from .models import ChangeSet
 from .pipeline import run
 from .providers import NESTED_ENV, AnthropicProvider, ClaudeCliProvider, choose_provider
-from .render import to_html, to_markdown
+from .render import to_html, to_index, to_markdown, summary
 
 
 # ---------------------------------------------------------------- reports
 
 def write_report(changes: ChangeSet, stem: Path) -> Path:
-    report = run(changes, choose_provider())
+    config.apply(changes.repo_root)
+    learner = Learner.load() if config.learning_enabled() else None
+    report = run(changes, choose_provider(), learner=learner)
+    if learner is not None and report.explanation:
+        learner.saw([g["term"] for g in report.explanation.get("glossary", [])])
+        try:
+            learner.save()
+        except OSError as exc:
+            report.notes.append(f"Couldn't save what you've learned: {exc}")
     html_path = stem.with_suffix(".html")
     html_path.write_text(to_html(report), encoding="utf-8")
+    store.write_json(stem.with_suffix(".json"), summary(report, html_path.name))
     stem.with_suffix(".md").write_text(to_markdown(report), encoding="utf-8")  # written last: marks "done"
     latest = stem.parent.parent / "latest.html"
-    shutil.copyfile(html_path, latest)
+    page = html_path.read_text(encoding="utf-8")
+    latest.write_text(page.replace("href='../index.html'", "href='index.html'"), encoding="utf-8")
+    write_index(stem.parent)
     return html_path
+
+
+def write_index(reports_dir: Path) -> Path:
+    items = []
+    for p in sorted(reports_dir.glob("*.json")):
+        if p.name.endswith(".job.json"):
+            continue
+        data = store.read_json(p)
+        if data:
+            items.append(data)
+    index = reports_dir.parent / "index.html"
+    index.write_text(to_index(items), encoding="utf-8")
+    return index
 
 
 def _placeholder(path: Path, title: str, body: str) -> None:
@@ -72,6 +97,9 @@ def hook_capture(data: dict) -> int:
         root = git.repo_root(cwd)
     except AiceError:
         return 0  # not a git project: stay silent, never block the user's prompt
+    config.apply(root)
+    if _disabled():
+        return 0
     session = str(data.get("session_id") or "default")
     path = store.pending_path(root, session)
     pending = store.read_json(path)
@@ -97,6 +125,9 @@ def hook_stop(data: dict, sync: bool = False) -> int:
     try:
         root = git.repo_root(cwd)
     except AiceError:
+        return 0
+    config.apply(root)
+    if _disabled():
         return 0
     session = str(data.get("session_id") or "default")
     ppath = store.pending_path(root, session)
@@ -169,6 +200,10 @@ def run_job(job_path: Path) -> int:
 
 def cmd_explain(args) -> int:
     cwd = os.getcwd()
+    try:
+        config.apply(git.repo_root(cwd))
+    except AiceError:
+        config.apply(None)
     prompt = args.prompt or ""
     if args.prompt_file:
         prompt = Path(args.prompt_file).read_text(encoding="utf-8")
@@ -200,6 +235,41 @@ def cmd_explain(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- learning memory
+
+def cmd_learn(args) -> int:
+    learner = Learner.load()
+    if args.forget:
+        done = learner.mark(args.forget, known=False)
+        learner.save()
+        print("I'll explain these again: " + ", ".join(done))
+        return 0
+    if args.words:
+        done = learner.mark(args.words, known=True)
+        learner.save()
+        print("Got it, I won't explain these again: " + ", ".join(done))
+        print(f"Your level: {learner.level()}.")
+        return 0
+    known, familiar = learner.known(), learner.familiar()
+    print(f"Your level: {learner.level()}")
+    print(f"Words you know ({len(known)}): " + (", ".join(known) or "none yet"))
+    print(f"Words you've seen a few times ({len(familiar)}): " + (", ".join(familiar) or "none yet"))
+    print(f"Saved in {learner.path}")
+    return 0
+
+
+def cmd_open(args) -> int:
+    root = git.repo_root(os.getcwd())
+    folder = Path(root) / store.FOLDER
+    target = folder / ("index.html" if args.all else "latest.html")
+    if not target.exists():
+        print("There are no reports in this project yet.")
+        return 1
+    webbrowser.open(target.resolve().as_uri())
+    print(f"Opened {target}")
+    return 0
+
+
 # ---------------------------------------------------------------- doctor
 
 def cmd_doctor(_args) -> int:
@@ -211,6 +281,10 @@ def cmd_doctor(_args) -> int:
         print(("  OK   " if good else "  FIX  ") + text)
 
     print(f"AI Code Explainer {__version__}")
+    try:
+        config.apply(git.repo_root(os.getcwd()))
+    except AiceError:
+        config.apply(None)
     line(sys.version_info >= (3, 10), f"Python {sys.version.split()[0]} (needs 3.10 or newer)")
     has_git = shutil.which("git") is not None
     line(has_git, "Git is installed" if has_git else "Git is missing: install it from https://git-scm.com/downloads")
@@ -249,6 +323,12 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--open", action="store_true", help="open the report in your browser")
 
     sub.add_parser("doctor", help="check your setup")
+    ln = sub.add_parser("learn", help="tell the explainer which words you already understand")
+    ln.add_argument("words", nargs="*", help="words you understand, e.g. import function")
+    ln.add_argument("--forget", nargs="+", metavar="WORD", help="words to explain again")
+    sub.add_parser("github", help="explain a push or pull request inside a GitHub Action")
+    op = sub.add_parser("open", help="open the newest report in your browser")
+    op.add_argument("--all", action="store_true", help="open the list of all reports instead")
     hk = sub.add_parser("hook", help="(used by the Claude Code plugin)")
     hk.add_argument("event", choices=["capture", "stop"])
     wk = sub.add_parser("worker", help=argparse.SUPPRESS)
@@ -260,6 +340,13 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_explain(args)
         if args.cmd == "doctor":
             return cmd_doctor(args)
+        if args.cmd == "learn":
+            return cmd_learn(args)
+        if args.cmd == "open":
+            return cmd_open(args)
+        if args.cmd == "github":
+            from .github import run_github
+            return run_github(write_report)
         if args.cmd == "hook":
             data = _read_hook_input()
             try:
