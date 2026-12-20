@@ -1,0 +1,18 @@
+{
+  "name": "ai-code-explainer",
+  "owner": {
+    "name": "Yug"
+  },
+  "metadata": {
+    "description": "AI Code Explainer for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "ai-code-explainer",
+      "description": "Plain-English reports on the code Claude Code writes, with intent checks and slop flags.",
+      "version": "0.1.0",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}
