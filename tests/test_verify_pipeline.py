@@ -148,3 +148,9 @@ def test_ai_can_only_raise_caution(repo):
     report = run(changes, FakeProvider([ans, ans]))
     f = [f for f in report.findings if f.kind == "unused_import"][0]
     assert f.safety == "check_first"
+
+
+def test_no_provider_note_on_github(repo, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    report = run(make_change(repo), NoProvider())
+    assert any("ANTHROPIC_API_KEY secret" in n for n in report.notes)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -80,9 +81,11 @@ def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2,
     diff_text = mask_secrets(diff_text)
 
     if isinstance(provider, NoProvider):
+        how = ("add an ANTHROPIC_API_KEY secret to this repository" if os.environ.get("GITHUB_ACTIONS")
+               else "sign in to Claude Code (the `claude` command) or set ANTHROPIC_API_KEY")
         report.notes.append(
             "AI explanations are off, so this report shows only what the code checker found. "
-            "To turn them on, sign in to Claude Code (the `claude` command) or set ANTHROPIC_API_KEY."
+            f"To turn them on, {how}."
         )
         _fill_templates(findings, {})
         return report
