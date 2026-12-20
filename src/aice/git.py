@@ -149,3 +149,16 @@ def files_mentioning(root: str, text: str) -> list[str] | None:
     if proc.returncode not in (0, 1):
         return None
     return [p for p in proc.stdout.splitlines() if p]
+
+
+def list_files(root: str, suffixes: tuple[str, ...], limit: int = 400) -> list[str]:
+    """Tracked and untracked (not ignored) files with these endings, at most `limit`."""
+    proc = subprocess.run(
+        ["git", "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard",
+         "--", ".", ":(exclude).explainer"],
+        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if proc.returncode != 0:
+        return []
+    out = [p for p in dict.fromkeys(proc.stdout.splitlines()) if p.lower().endswith(suffixes)]
+    return out[:limit]
