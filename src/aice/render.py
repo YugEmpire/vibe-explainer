@@ -46,7 +46,11 @@ a{color:var(--accent)}code{font-family:ui-monospace,SFMono-Regular,Menlo,Consola
 .explain{background:var(--note);border-left:4px solid var(--accent);padding:10px 14px;font-size:15px}
 .explain .tag{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .gap{color:var(--muted);text-align:center;font-size:12px;padding:2px;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line)}
-dl{margin:0}dt{font-weight:600}dd{margin:0 0 10px}
+dl{margin:0}dt{font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap}dd{margin:0 0 12px}
+button.know{font:inherit;font-size:12px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);
+background:var(--card);color:var(--fg);cursor:pointer;min-height:28px}
+button.know:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.level{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--note)}
 .notes li{color:var(--muted)}
 """
 
@@ -77,9 +81,10 @@ def to_html(r: Report) -> str:
     w("<meta name='viewport' content='width=device-width,initial-scale=1'>")
     w(f"<title>What changed · {E(when)}</title><style>{CSS}</style></head><body><main>")
     w("<h1>What the AI changed</h1>")
+    level = f" · <span class='level'>Explained for: {E(r.level)}</span>" if r.level else ""
     w(f"<div class='meta'>{E(when)} · {len(r.changes.files)} file(s), "
       f"<span style='color:var(--addfg)'>+{adds}</span> / <span style='color:var(--delfg)'>−{dels}</span> lines"
-      f" · agent: {E(r.changes.agent)}</div>")
+      f" · agent: {E(r.changes.agent)}{level} · <a href='../index.html'>all reports</a></div>")
 
     if r.notes:
         w("<div class='card'><ul class='notes'>" + "".join(f"<li>{E(n)}</li>" for n in r.notes) + "</ul></div>")
@@ -162,9 +167,13 @@ def to_html(r: Report) -> str:
         w("</section>")
 
     if ex.get("glossary"):
-        w("<h2>Words used above</h2><div class='card'><dl>")
+        w("<h2>Words used above</h2><div class='card'>")
+        w("<p class='why'>Already know a word? Press its button, then paste the copied command into a "
+          "terminal (or tell Claude Code to run it). Future reports won't explain that word again.</p><dl>")
         for g in ex["glossary"]:
-            w(f"<dt>{E(g['term'])}</dt><dd>{E(g['meaning'])}</dd>")
+            cmd = f'aice learn "{g["term"]}"'
+            w(f"<dt>{E(g['term'])}<button class='know' type='button' data-cmd='{E(cmd, quote=True)}'>"
+              f"I know this</button></dt><dd>{E(g['meaning'])}</dd>")
         w("</dl></div>")
 
     w("<h2>About this report</h2><div class='card why'>")
@@ -173,7 +182,71 @@ def to_html(r: Report) -> str:
       "and every line it mentions was checked against the real change.")
     if r.problems:
         w("<ul>" + "".join(f"<li>{E(p)}</li>" for p in r.problems) + "</ul>")
-    w("</div></main></body></html>")
+    w("</div></main>")
+    w(_COPY_SCRIPT)
+    w("</body></html>")
+    return "\n".join(out)
+
+
+_COPY_SCRIPT = """<script>
+{
+  for (const b of document.querySelectorAll('button.know')) {
+    b.addEventListener('click', async () => {
+      const cmd = b.dataset.cmd;
+      try { await navigator.clipboard.writeText(cmd); b.textContent = 'Copied: ' + cmd; }
+      catch (e) { b.textContent = cmd; }
+    });
+  }
+}
+</script>"""
+
+
+def summary(r: Report, html_name: str) -> dict:
+    """A small record of one report, used to build the index page."""
+    ex = r.explanation or {}
+    mms = (ex.get("intent") or {}).get("mismatches") or []
+    return {
+        "created": r.created,
+        "html": html_name,
+        "prompt": " / ".join(p.strip() for p in r.changes.prompts if p.strip())[:300],
+        "summary": ex.get("summary", ""),
+        "files": len(r.changes.files),
+        "adds": sum(f.counts()[0] for f in r.changes.files),
+        "dels": sum(f.counts()[1] for f in r.changes.files),
+        "findings": len(r.findings),
+        "safe_to_remove": sum(1 for f in r.findings if f.safety == "safe_to_remove"),
+        "high_mismatches": sum(1 for m in mms if m.get("severity") == "high"),
+        "agent": r.changes.agent,
+        "explained": r.explanation is not None,
+    }
+
+
+def to_index(items: list[dict]) -> str:
+    items = sorted(items, key=lambda d: d.get("created", 0), reverse=True)
+    out = ["<!doctype html><html lang='en'><head><meta charset='utf-8'>",
+           "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+           f"<title>All reports</title><style>{CSS}</style></head><body><main>",
+           "<h1>All reports</h1>",
+           f"<div class='meta'>{len(items)} report(s), newest first</div>"]
+    if not items:
+        out.append("<div class='card'>No reports yet.</div>")
+    for d in items:
+        when = time.strftime("%d %b %Y, %H:%M", time.localtime(d.get("created", 0)))
+        flags = []
+        if d.get("high_mismatches"):
+            flags.append(f"<span class='badge high'>{d['high_mismatches']} serious mismatch(es)</span>")
+        if d.get("safe_to_remove"):
+            flags.append(f"<span class='badge safe_to_remove'>{d['safe_to_remove']} safe to remove</span>")
+        if d.get("findings") and d.get("findings") != d.get("safe_to_remove"):
+            flags.append(f"<span class='badge check_first'>{d['findings'] - d.get('safe_to_remove', 0)} to check</span>")
+        out.append(
+            f"<div class='card'><div class='meta'>{E(when)} · {E(str(d.get('agent', '')))} · "
+            f"{d.get('files', 0)} file(s), +{d.get('adds', 0)} −{d.get('dels', 0)}</div>"
+            f"<h3 style='margin:6px 0'><a href='reports/{E(str(d.get('html', '')), quote=True)}'>"
+            f"{E(d.get('prompt') or 'No prompt captured')}</a></h3>"
+            f"<div>{E(d.get('summary', ''))}</div><div style='margin-top:8px;display:flex;gap:6px;flex-wrap:wrap'>"
+            f"{''.join(flags)}</div></div>")
+    out.append("</main></body></html>")
     return "\n".join(out)
 
 

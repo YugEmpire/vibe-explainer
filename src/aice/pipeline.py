@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from . import slop
 from .diff import numbered_diff
 from .errors import ProviderError
+from .learning import Learner
 from .models import ChangeSet, Finding
 from .prompt import OUTPUT_SCHEMA, build_user_message
 from .providers import NoProvider, Provider
@@ -50,6 +51,7 @@ class Report:
     problems: list[str] = field(default_factory=list)  # what the verify step dropped
     uncovered: dict[str, list[int]] = field(default_factory=dict)
     skipped_files: list[str] = field(default_factory=list)
+    level: str = ""  # the learner's level when this report was made
 
 
 def _fill_templates(findings: list[Finding], ai: dict[str, str]) -> None:
@@ -57,7 +59,8 @@ def _fill_templates(findings: list[Finding], ai: dict[str, str]) -> None:
         f.plain_english = ai.get(f.id) or TEMPLATES.get(f.kind, f.evidence).format(symbol=f.symbol)
 
 
-def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2) -> Report:
+def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2,
+        learner: Learner | None = None) -> Report:
     findings = slop.scan(changes)
     report = Report(changes=changes, findings=findings, explanation=None,
                     provider=provider.name, model=getattr(provider, "model", "") or "")
@@ -87,7 +90,9 @@ def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2) -> Report
     feedback = None
     for attempt in range(1, max_attempts + 1):
         try:
-            result = provider.complete(build_user_message(changes, diff_text, findings, feedback))
+            result = provider.complete(build_user_message(
+                changes, diff_text, findings, feedback,
+                learner.prompt_block() if learner is not None else None))
         except ProviderError as exc:
             report.notes.append(f"The AI explanation couldn't be made: {exc} The code checks below still ran.")
             break
@@ -100,6 +105,10 @@ def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2) -> Report
         if (errors or v.needs_retry or too_thin) and attempt < max_attempts:
             feedback = "\n".join(f"- {e}" for e in errors[:20]) + "\n" + retry_feedback(v)
             continue
+        if learner is not None:
+            # Encode the rule twice: the AI is told, and code removes known words anyway.
+            v.data["glossary"] = [g for g in v.data["glossary"] if not learner.is_known(g["term"])]
+            report.level = learner.level()
         report.explanation = v.data
         report.problems = v.problems
         report.uncovered = v.uncovered
