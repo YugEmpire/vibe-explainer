@@ -168,10 +168,11 @@ def to_html(r: Report) -> str:
 
     if ex.get("glossary"):
         w("<h2>Words used above</h2><div class='card'>")
-        w("<p class='why'>Already know a word? Press its button, then paste the copied command into a "
-          "terminal (or tell Claude Code to run it). Future reports won't explain that word again.</p><dl>")
+        w("<p class='why'>Already know a word? Press its button and paste what it copies into Claude Code. "
+          "If you use the command line tool instead, run <code>aice learn</code> followed by the word. "
+          "Future reports won't explain that word again.</p><dl>")
         for g in ex["glossary"]:
-            cmd = f'aice learn "{g["term"]}"'
+            cmd = f'/ai-code-explainer:learned "{g["term"]}"'
             w(f"<dt>{E(g['term'])}<button class='know' type='button' data-cmd='{E(cmd, quote=True)}'>"
               f"I know this</button></dt><dd>{E(g['meaning'])}</dd>")
         w("</dl></div>")

@@ -122,7 +122,7 @@ Every change that gets explained costs one AI call (two if the first answer fail
 
 - Stored only on your computer, in `~/.aice/learning.json`.
 - Each word in a report's "Words used above" section counts as seen. After 3 sightings it's "familiar" and only defined when it really matters.
-- Press **I know this** next to a word in a report, or run `aice learn WORD`, and it's never defined again.
+- Press **I know this** next to a word in a report and paste what it copies into Claude Code (`/ai-code-explainer:learned "word"`), or run `aice learn WORD`. Either way it's never defined again.
 - Your level sets how much detail you get: **beginner** (every line, every word), **getting there** (shorter, related lines grouped), **confident** (one sentence per block, focus on logic, risks and mismatches).
 - The intent check and the clean-up list stay complete at every level.
 
