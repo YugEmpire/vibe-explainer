@@ -101,3 +101,15 @@ def test_scanner_crash_is_contained(repo, monkeypatch):
     monkeypatch.setattr(python, "scan", boom)
     found = slop.scan(changes_between(repo, before))
     assert any(f.kind == "scanner_error" for f in found)
+
+
+def test_placeholder_only_in_comments_and_not_in_docs(repo):
+    from aice.slop.common import placeholder_at
+    assert placeholder_at("a.js", "x = 1 // TODO: finish")
+    assert placeholder_at("a.py", "x = 1  # FIXME later")
+    assert placeholder_at("a.tsx", "<p>Lorem ipsum dolor</p>")
+    assert not placeholder_at("a.tsx", '<input placeholder="Email" />')
+    assert not placeholder_at("a.py", 'rx = re.compile("not implemented")')
+    assert not placeholder_at("a.py", "url = 'http://x/#TODO'")
+    assert not placeholder_at("README.md", "TODO: write docs")
+    assert placeholder_at("a.ts", " * TODO inside a block comment")

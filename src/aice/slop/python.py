@@ -182,7 +182,8 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                             evidence=f"The {kind_word} `{name}` is defined here but never used anywhere.",
                             safety="safe_to_remove" if safe else "check_first", reason=why,
                         ))
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not _is_abstract(node):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not _is_abstract(node) \
+                        and not is_test:
                     body = _body_without_docstring(node.body)
                     if not body or all(_is_empty_stmt(s) for s in body) or (
                         len(body) == 1 and _raises_not_implemented(body[0])

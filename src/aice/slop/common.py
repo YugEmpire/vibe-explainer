@@ -9,11 +9,65 @@ from pathlib import PurePosixPath
 from .. import git
 from ..models import ChangeSet, Finding
 
-_PLACEHOLDER_RE = re.compile(
-    r"\b(TODO|FIXME|XXX|HACK)\b|placeholder|lorem ipsum|your[-_ ]api[-_ ]key|"
-    r"not (yet )?implemented|implement (this|me)|dummy data|fake data|mock data",
+# Notes like TODO only count inside a comment, so a word in a string, a regex or an
+# HTML placeholder="" attribute is never flagged.
+_NOTE_RE = re.compile(
+    r"\b(TODO|FIXME|XXX|HACK)\b|\bplaceholder\b|not (yet )?implemented|implement (this|me)|"
+    r"dummy data|fake data|mock data",
     re.IGNORECASE,
 )
+# Stand-in text that is a problem wherever it appears, comment or not.
+_STANDIN_RE = re.compile(r"lorem ipsum|your[-_ ]api[-_ ]key[-_ ]here|replace[-_ ]with[-_ ]your", re.IGNORECASE)
+
+_DOC_EXT = {".md", ".mdx", ".markdown", ".txt", ".rst", ".adoc"}
+_COMMENT_TOKENS = {
+    ".py": ("#",), ".rb": ("#",), ".sh": ("#",), ".yml": ("#",), ".yaml": ("#",), ".toml": ("#",),
+    ".sql": ("--",), ".lua": ("--",), ".html": ("<!--",), ".vue": ("//", "/*", "<!--"),
+    ".svelte": ("//", "/*", "<!--"), ".css": ("/*",), ".scss": ("//", "/*"),
+}
+_DEFAULT_COMMENT = ("//", "/*", "#")
+
+
+def comment_start(line: str, tokens: tuple[str, ...]) -> int:
+    """Index where a comment starts on this line (outside quotes), or -1.
+    Lines that continue a block comment (starting with *) count from the start."""
+    stripped = line.lstrip()
+    if stripped.startswith(("*", "*/")) and "/*" in tokens:
+        return len(line) - len(stripped)
+    quote = ""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        else:
+            for tok in tokens:
+                if line.startswith(tok, i):
+                    if tok == "#" and i > 0 and line[i - 1] in "&$":  # &#39; and $# are not comments
+                        continue
+                    return i
+        i += 1
+    return -1
+
+
+def placeholder_at(path: str, text: str) -> bool:
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix in _DOC_EXT or PurePosixPath(path).name.upper().startswith(("CHANGELOG", "README")):
+        return False
+    if _STANDIN_RE.search(text):
+        return True
+    m = _NOTE_RE.search(text)
+    if not m:
+        return False
+    start = comment_start(text, _COMMENT_TOKENS.get(suffix, _DEFAULT_COMMENT))
+    return start != -1 and any(mm.start() >= start for mm in _NOTE_RE.finditer(text))
+
 
 SECRET_PATTERNS = [
     re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"),
@@ -68,7 +122,7 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                         reason="Don't just delete it: move it to a .env file or your host's secret settings, "
                                "and replace the key if this code was ever shared or pushed.",
                     ))
-                elif name not in _LOCKFILES and _PLACEHOLDER_RE.search(ln.text):
+                elif name not in _LOCKFILES and placeholder_at(f.path, ln.text):
                     findings.append(Finding(
                         id=ids(), kind="placeholder", file=f.path, line=ln.new_no, symbol="",
                         evidence="This line is a note or stand-in for unfinished work.",
