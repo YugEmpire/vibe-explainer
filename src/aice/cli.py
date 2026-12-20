@@ -326,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     ln = sub.add_parser("learn", help="tell the explainer which words you already understand")
     ln.add_argument("words", nargs="*", help="words you understand, e.g. import function")
     ln.add_argument("--forget", nargs="+", metavar="WORD", help="words to explain again")
+    sub.add_parser("github", help="explain a push or pull request inside a GitHub Action")
     op = sub.add_parser("open", help="open the newest report in your browser")
     op.add_argument("--all", action="store_true", help="open the list of all reports instead")
     hk = sub.add_parser("hook", help="(used by the Claude Code plugin)")
@@ -343,6 +344,9 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_learn(args)
         if args.cmd == "open":
             return cmd_open(args)
+        if args.cmd == "github":
+            from .github import run_github
+            return run_github(write_report)
         if args.cmd == "hook":
             data = _read_hook_input()
             try:
