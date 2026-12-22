@@ -3,10 +3,8 @@
 import json
 import shutil
 import subprocess
-from pathlib import Path
 
 from vibex import cli, providers, slop
-from vibex.render import summary
 from helpers import changes_between, snap
 
 
