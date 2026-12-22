@@ -116,11 +116,30 @@ def _body_checks(f, text: str, added: set[int], bodies: dict, ids) -> list[Findi
                         evidence=f"`{name}` has exactly the same code inside as `{oname}` ({ofile} line {oline}).",
                         safety="check_first",
                         reason="Two copies of the same code drift apart when only one gets fixed.",
+                        related_symbol=oname, related_file=ofile, related_line=oline,
                     ))
                     continue
             if statements >= 2 and len(body_norm) > 40:
                 bodies.setdefault(body_norm, (f.path, def_line, name))
     return out
+
+
+_PURE_CALL_RE = re.compile(
+    r"\.(?:slice|map|filter|trim|trimStart|trimEnd|toLowerCase|toUpperCase|split|join|concat|replace|"
+    r"replaceAll|includes|indexOf|lastIndexOf|startsWith|endsWith|toFixed|toString|padStart|padEnd|"
+    r"at|find|findIndex|some|every|reduce|flat|flatMap|keys|values|entries|charAt|substring|repeat)\s*\("
+    r"|\b(?:JSON\.(?:stringify|parse)|Math\.\w+|Object\.(?:keys|values|entries|assign|freeze)|"
+    r"Array\.(?:from|isArray)|String|Number|Boolean|parseInt|parseFloat|encodeURIComponent|decodeURIComponent)\s*\("
+)
+
+
+def _has_side_effect(rhs: str) -> bool:
+    """True if removing `const x = <rhs>` could change what the program does.
+    Calls known to only compute a value (like .slice() or JSON.stringify()) don't count."""
+    if re.search(r"\b(?:await|new|yield)\b|\+\+|--", rhs):
+        return True
+    without_pure = _PURE_CALL_RE.sub(" ", rhs)
+    return "(" in without_pure
 
 
 def _unused_vars(f, text: str, added: set[int], ids) -> list[Finding]:
@@ -136,7 +155,7 @@ def _unused_vars(f, text: str, added: set[int], ids) -> list[Finding]:
         name = m.group("name")
         uses = len(re.findall(rf"(?<![\w$.]){re.escape(name)}(?![\w$])", clean))
         if uses <= 1:  # only the declaration itself
-            has_call = "(" in m.group("rhs") or "await" in m.group("rhs")
+            has_call = _has_side_effect(m.group("rhs"))
             out.append(Finding(
                 id=ids(), kind="unused_variable", file=f.path, line=no, symbol=name,
                 evidence=f"`{name}` is given a value but never used.",

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 (2026-12-22)
+
+Fixes from the first full test pass:
+
+- Python: leftover `print()`, `breakpoint()` and `pdb.set_trace()` are flagged. A lone `print("DEBUG …")` is safe to remove; other prints are "check first".
+- A copied function now shows which function it copies and where, with a link when that one is in the same report.
+- The list of all reports shows "to keep and fix" as its own badge instead of counting it as "to check".
+- An empty function that nothing uses is labelled as unfinished work, whether its name is public or private.
+- A value nobody reads that comes from a call that only computes something (like `.slice()` or `JSON.stringify()`) is now "safe to remove".
+- `aice learn` no longer says the memory file is saved before it exists.
+- Reports made without `--prompt` are titled by the files they cover, and `aice explain` suggests adding `--prompt`.
+
 ## 0.2.0 (2026-12-20)
 
 - Learning memory: words you mark as known (button in the report, `aice learn`, or `/ai-code-explainer:learned`) are never defined again; words seen 3+ times count as familiar; your level (beginner, getting there, confident) sets how much detail you get.

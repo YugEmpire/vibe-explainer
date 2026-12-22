@@ -228,6 +228,9 @@ def cmd_explain(args) -> int:
     stem = Path(args.out) / time.strftime("%Y%m%d-%H%M%S") if args.out else store.new_report_stem(root)
     stem.parent.mkdir(parents=True, exist_ok=True)
     print(f"Explaining {len(changes.files)} changed file(s)…", file=sys.stderr)
+    if not prompt:
+        print("Tip: add --prompt \"what you asked for\" so the report can check the AI did what you asked.",
+              file=sys.stderr)
     html_path = write_report(changes, stem)
     print(f"Report: {html_path}")
     if args.open:
@@ -254,7 +257,11 @@ def cmd_learn(args) -> int:
     print(f"Your level: {learner.level()}")
     print(f"Words you know ({len(known)}): " + (", ".join(known) or "none yet"))
     print(f"Words you've seen a few times ({len(familiar)}): " + (", ".join(familiar) or "none yet"))
-    print(f"Saved in {learner.path}")
+    if learner.path is not None and learner.path.exists():
+        print(f"Stored in {learner.path}")
+    else:
+        print(f"Nothing saved yet. It will be stored in {learner.path} once you mark a word "
+              "or a report with AI explanations is made.")
     return 0
 
 
