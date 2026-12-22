@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 (2026-12-22)
+
+- Fix: the Python checks could stop with an error when a changed file had a function call (like `print()`) before any new function, so that file's Python findings went missing. Found by this repo's own GitHub Action on PR #3.
+
 ## 0.2.1 (2026-12-22)
 
 Fixes from the first full test pass:
