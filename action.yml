@@ -1,4 +1,4 @@
-name: AI Code Explainer
+name: Vibe Explainer
 description: Explains AI-written code changes in plain English, with an intent check and a clean-up list.
 author: Yug
 branding:
@@ -37,26 +37,26 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
-    - name: Install AI Code Explainer
+    - name: Install Vibe Explainer
       shell: bash
       run: python -m pip install --quiet "${{ github.action_path }}[api]"
     - name: Explain the change
       shell: bash
       env:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
-        AICE_PROVIDER: ${{ inputs.anthropic-api-key != '' && 'anthropic' || 'none' }}
-        AICE_MODEL: ${{ inputs.model }}
-        AICE_EFFORT: ${{ inputs.effort }}
-        AICE_COMMENT: ${{ inputs.comment-on-pr }}
-        AICE_COMMIT_COMMENT: ${{ inputs.comment-on-commit }}
-        AICE_LEARNING: "0"
+        VIBEX_PROVIDER: ${{ inputs.anthropic-api-key != '' && 'anthropic' || 'none' }}
+        VIBEX_MODEL: ${{ inputs.model }}
+        VIBEX_EFFORT: ${{ inputs.effort }}
+        VIBEX_COMMENT: ${{ inputs.comment-on-pr }}
+        VIBEX_COMMIT_COMMENT: ${{ inputs.comment-on-commit }}
+        VIBEX_LEARNING: "0"
         GITHUB_TOKEN: ${{ inputs.github-token }}
-      run: aice github
+      run: vibex github
     - name: Upload the full report
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: ai-code-explainer-report
+        name: vibe-explainer-report
         path: .explainer/
         include-hidden-files: true
         if-no-files-found: ignore

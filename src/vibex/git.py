@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .errors import AiceError, GitMissing, NotAGitRepo
+from .errors import VibexError, GitMissing, NotAGitRepo
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's built-in empty tree
 
@@ -35,7 +35,7 @@ def _git(args: list[str], cwd: str, env: dict | None = None, check: bool = True)
         errors="replace",
     )
     if check and proc.returncode != 0:
-        raise AiceError(f"git {' '.join(args[:2])} failed: {proc.stderr.strip()}")
+        raise VibexError(f"git {' '.join(args[:2])} failed: {proc.stderr.strip()}")
     return proc.stdout
 
 
@@ -62,7 +62,7 @@ def has_head(root: str) -> bool:
 
 def snapshot(root: str) -> str:
     """Return the tree id of the working folder as it is right now."""
-    fd, index_path = tempfile.mkstemp(prefix="aice-index-")
+    fd, index_path = tempfile.mkstemp(prefix="vibex-index-")
     os.close(fd)
     os.unlink(index_path)  # git wants to create the index file itself
     env = {"GIT_INDEX_FILE": index_path}

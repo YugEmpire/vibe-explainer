@@ -4,10 +4,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from aice import cli
-from aice.models import ChangeSet
-from aice.pipeline import Report
-from aice.render import to_html, to_markdown
+from vibex import cli
+from vibex.models import ChangeSet
+from vibex.pipeline import Report
+from vibex.render import to_html, to_markdown
 from helpers import changes_between, snap
 
 
@@ -18,7 +18,7 @@ def hook(monkeypatch, event, data, capsys):
 
 
 def test_full_hook_flow(repo, monkeypatch, capsys):
-    monkeypatch.setenv("AICE_SYNC", "1")
+    monkeypatch.setenv("VIBEX_SYNC", "1")
     repo.write("app.py", "x = 1\n")
     repo.commit()
     root = str(repo.root)
@@ -52,7 +52,7 @@ def test_no_change_no_report(repo, monkeypatch, capsys):
 def test_hooks_are_silent_outside_git_and_when_nested(tmp_path, monkeypatch, capsys):
     code, out = hook(monkeypatch, "capture", {"session_id": "s", "cwd": str(tmp_path), "prompt": "x"}, capsys)
     assert code == 0 and out == ""
-    monkeypatch.setenv("AICE_NESTED", "1")
+    monkeypatch.setenv("VIBEX_NESTED", "1")
     code, out = hook(monkeypatch, "stop", {"session_id": "s", "cwd": str(tmp_path)}, capsys)
     assert code == 0 and out == ""
 
@@ -99,7 +99,7 @@ def test_explain_diff_file_any_agent(tmp_path, monkeypatch, capsys):
 
 def test_doctor_runs(repo, capsys):
     cli.main(["doctor"])
-    assert "AI Code Explainer" in capsys.readouterr().out
+    assert "Vibe Explainer" in capsys.readouterr().out
 
 
 def test_report_escapes_html(repo):
@@ -135,7 +135,7 @@ def test_empty_changeset_report():
 
 def test_background_worker_finishes(repo, monkeypatch, capsys):
     import time
-    monkeypatch.delenv("AICE_SYNC", raising=False)
+    monkeypatch.delenv("VIBEX_SYNC", raising=False)
     repo.write("a.py", "a = 1\n")
     repo.commit()
     root = str(repo.root)

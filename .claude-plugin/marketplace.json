@@ -1,16 +1,16 @@
 {
-  "name": "ai-code-explainer",
+  "name": "vibe-explainer",
   "owner": {
     "name": "Yug"
   },
   "metadata": {
-    "description": "AI Code Explainer for Claude Code."
+    "description": "Vibe Explainer for Claude Code."
   },
   "plugins": [
     {
-      "name": "ai-code-explainer",
+      "name": "vibe-explainer",
       "description": "Plain-English reports on the code Claude Code writes, with intent checks and slop flags.",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "source": "./",
       "category": "productivity"
     }

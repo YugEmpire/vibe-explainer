@@ -1,8 +1,8 @@
-from aice.errors import ProviderError
-from aice.pipeline import run
-from aice.prompt import OUTPUT_SCHEMA
-from aice.providers import AiResult, NoProvider, Provider
-from aice.verify import schema_errors, verify
+from vibex.errors import ProviderError
+from vibex.pipeline import run
+from vibex.prompt import OUTPUT_SCHEMA
+from vibex.providers import AiResult, NoProvider, Provider
+from vibex.verify import schema_errors, verify
 from helpers import changes_between, snap
 
 
@@ -65,7 +65,7 @@ def test_verify_drops_invented_pieces(repo):
         {"start_line": 50, "end_line": 60, "kind": "other", "name": "", "plain_english": "made up"})
     data["intent"]["mismatches"].append({"what": "pointer to nowhere", "severity": "high",
                                          "file": "ghost.py", "line": 3})
-    from aice import slop
+    from vibex import slop
     findings = slop.scan(changes)
     v = verify(data, changes, findings, {"app.py"})
     lines = [(b["start_line"], b["end_line"]) for b in v.data["files"][0]["blocks"]]
@@ -141,7 +141,7 @@ def test_ai_can_only_raise_caution(repo):
     before = snap(repo)
     repo.write("app.py", "import os\n\ndef greet(name):\n    return 'hi ' + name\n")
     changes = changes_between(repo, before)
-    from aice import slop
+    from vibex import slop
     fid = [f.id for f in slop.scan(changes) if f.kind == "unused_import"][0]
     ans = good_answer()
     ans["slop_explanations"] = [{"finding_id": fid, "plain_english": "x", "may_be_wanted": True}]

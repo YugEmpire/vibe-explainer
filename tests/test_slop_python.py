@@ -1,4 +1,4 @@
-from aice import slop
+from vibex import slop
 from helpers import changes_between, snap
 
 

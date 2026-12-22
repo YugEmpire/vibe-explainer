@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.3 (2026-12-22)
+
+New name: **Vibe Explainer** (it was AI Code Explainer).
+
+- The command is now `vibex`. `aice` still works.
+- The Claude Code plugin is `vibe-explainer`, with `/vibe-explainer:explain` and `/vibe-explainer:learned`.
+- Settings moved to `~/.vibex/` and `.vibex.json`, and the variables to `VIBEX_*`. The old `~/.aice/`, `.aice.json` and `AICE_*` are still read.
+- Pull request comments made under the old name are updated in place, not duplicated.
+- Reports stay in `.explainer/`.
+
+Fixes from the first full test with live AI:
+
+- `vibex doctor` checks that Claude Code is signed in, not only installed, and says to run `claude auth login` when it isn't. With the default `auto` setting, a signed-out Claude Code is skipped instead of failing later.
+- With `--diff-file`, the diff file itself (and any `.diff` or `.patch` file in the project) no longer counts as code that uses something, so results match `--base`.
+- An empty function that nothing uses is one finding, not two.
+- A function's own text, such as its log message or docstring, no longer counts as something using it.
+- The report's `.json` lists every changed file, not just the first three.
+- Added an MIT license, which the Claude plugin directory requires.
+- The slash commands may now run only this plugin's own script, not any `python3` command.
+- The plugin's scripts moved from `bin/` to `scripts/`, because claude.ai won't install plugins that have a `bin/` folder.
+
 ## 0.2.2 (2026-12-22)
 
 - Fix: the Python checks could stop with an error when a changed file had a function call (like `print()`) before any new function, so that file's Python findings went missing. Found by this repo's own GitHub Action on PR #3.

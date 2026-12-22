@@ -1,8 +1,8 @@
-"""Command line entry point: `aice`.
+"""Command line entry point: `vibex`.
 
-  aice explain            explain your uncommitted changes (any agent, any editor)
-  aice doctor             check your setup
-  aice hook capture|stop  used by the Claude Code plugin; reads hook JSON on stdin
+  vibex explain            explain your uncommitted changes (any agent, any editor)
+  vibex doctor             check your setup
+  vibex hook capture|stop  used by the Claude Code plugin; reads hook JSON on stdin
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pathlib import Path
 from . import __version__, config, git, store
 from .learning import Learner
 from .diff import parse_unified_diff
-from .errors import AiceError
+from .errors import VibexError
 from .models import ChangeSet
 from .pipeline import run
 from .providers import NESTED_ENV, AnthropicProvider, ClaudeCliProvider, choose_provider
@@ -85,7 +85,7 @@ def _read_hook_input() -> dict:
 
 
 def _disabled() -> bool:
-    return bool(os.environ.get(NESTED_ENV) or os.environ.get("AICE_DISABLE"))
+    return bool(os.environ.get(NESTED_ENV) or os.environ.get("VIBEX_DISABLE"))
 
 
 def hook_capture(data: dict) -> int:
@@ -95,7 +95,7 @@ def hook_capture(data: dict) -> int:
     cwd = data.get("cwd") or os.getcwd()
     try:
         root = git.repo_root(cwd)
-    except AiceError:
+    except VibexError:
         return 0  # not a git project: stay silent, never block the user's prompt
     config.apply(root)
     if _disabled():
@@ -109,7 +109,7 @@ def hook_capture(data: dict) -> int:
     else:
         try:
             tree = git.snapshot(root)
-        except AiceError as exc:
+        except VibexError as exc:
             store.log(root, f"capture failed: {exc}")
             return 0
         pending = {"before_tree": tree, "prompts": [prompt], "agent": "Claude Code", "started": time.time()}
@@ -124,7 +124,7 @@ def hook_stop(data: dict, sync: bool = False) -> int:
     cwd = data.get("cwd") or os.getcwd()
     try:
         root = git.repo_root(cwd)
-    except AiceError:
+    except VibexError:
         return 0
     config.apply(root)
     if _disabled():
@@ -136,7 +136,7 @@ def hook_stop(data: dict, sync: bool = False) -> int:
         return 0
     try:
         after = git.snapshot(root)
-    except AiceError as exc:
+    except VibexError as exc:
         store.log(root, f"stop snapshot failed: {exc}")
         return 0
     ppath.unlink(missing_ok=True)
@@ -153,17 +153,17 @@ def hook_stop(data: dict, sync: bool = False) -> int:
     _placeholder(html_path, "Explaining the change…",
                  "This page refreshes by itself. The report usually takes under two minutes.")
 
-    if sync or os.environ.get("AICE_SYNC"):
+    if sync or os.environ.get("VIBEX_SYNC"):
         run_job(job_path)
     else:
         _spawn_worker(job_path)
     rel = Path(os.path.relpath(html_path, cwd)).as_posix()
-    print(json.dumps({"systemMessage": f"AI Code Explainer: writing a plain-English report of this change to {rel}"}))
+    print(json.dumps({"systemMessage": f"Vibe Explainer: writing a plain-English report of this change to {rel}"}))
     return 0
 
 
 def _spawn_worker(job_path: Path) -> None:
-    cmd = [sys.executable, "-m", "aice.cli", "worker", str(job_path)]
+    cmd = [sys.executable, "-m", "vibex.cli", "worker", str(job_path)]
     env = dict(os.environ)
     src = str(Path(__file__).resolve().parent.parent)
     env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
@@ -190,7 +190,7 @@ def run_job(job_path: Path) -> int:
     except Exception as exc:  # the report page must never be left spinning
         store.log(root, "report failed:\n" + traceback.format_exc())
         _placeholder(stem.with_suffix(".html"), "The report couldn't be made",
-                     f"{exc}. Details are in .explainer/logs/aice.log.")
+                     f"{exc}. Details are in .explainer/logs/vibex.log.")
         return 1
     finally:
         job_path.unlink(missing_ok=True)
@@ -202,7 +202,7 @@ def cmd_explain(args) -> int:
     cwd = os.getcwd()
     try:
         config.apply(git.repo_root(cwd))
-    except AiceError:
+    except VibexError:
         config.apply(None)
     prompt = args.prompt or ""
     if args.prompt_file:
@@ -211,7 +211,7 @@ def cmd_explain(args) -> int:
         diff_text = Path(args.diff_file).read_text(encoding="utf-8")
         try:
             root = git.repo_root(cwd)
-        except AiceError:
+        except VibexError:
             root = cwd
     else:
         root = git.repo_root(cwd)
@@ -293,10 +293,10 @@ def cmd_doctor(_args) -> int:
         ok = ok and good
         print(("  OK   " if good else "  FIX  ") + text)
 
-    print(f"AI Code Explainer {__version__}")
+    print(f"Vibe Explainer {__version__}")
     try:
         config.apply(git.repo_root(os.getcwd()))
-    except AiceError:
+    except VibexError:
         config.apply(None)
     line(sys.version_info >= (3, 10), f"Python {sys.version.split()[0]} (needs 3.10 or newer)")
     has_git = shutil.which("git") is not None
@@ -304,7 +304,7 @@ def cmd_doctor(_args) -> int:
     if has_git:
         try:
             line(True, f"This folder is a git project: {git.repo_root(os.getcwd())}")
-        except AiceError:
+        except VibexError:
             line(False, "This folder isn't a git project: run `git init` here")
     api = AnthropicProvider()
     cli = ClaudeCliProvider()
@@ -328,7 +328,7 @@ def cmd_doctor(_args) -> int:
         p = choose_provider()
         print(f"  ->   AI explanations will use: {p.name}" + ("" if p.name != "none" else
               " (no AI found: you'll get code checks only)"))
-    except AiceError as exc:
+    except VibexError as exc:
         line(False, str(exc))
     return 0 if ok else 1
 
@@ -336,8 +336,8 @@ def cmd_doctor(_args) -> int:
 # ---------------------------------------------------------------- main
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="aice", description="Explain AI-written code in plain English.")
-    parser.add_argument("--version", action="version", version=f"aice {__version__}")
+    parser = argparse.ArgumentParser(prog="vibex", description="Explain AI-written code in plain English.")
+    parser.add_argument("--version", action="version", version=f"vibex {__version__}")
     sub = parser.add_subparsers(dest="cmd")
 
     ex = sub.add_parser("explain", help="explain the changes in this git project")
@@ -384,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
             return run_job(Path(args.job))
         parser.print_help()
         return 0
-    except AiceError as exc:
+    except VibexError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     except KeyboardInterrupt:

@@ -1,12 +1,12 @@
 {
-  "description": "AI Code Explainer: remember each prompt and a snapshot of the code, then explain what changed when Claude finishes.",
+  "description": "Vibe Explainer: remember each prompt and a snapshot of the code, then explain what changed when Claude finishes.",
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/aice-hook\" capture",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/vibex-hook\" capture",
             "timeout": 30
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/aice-hook\" stop",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/vibex-hook\" stop",
             "timeout": 30
           }
         ]

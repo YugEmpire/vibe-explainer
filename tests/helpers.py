@@ -1,6 +1,6 @@
-from aice import git
-from aice.diff import parse_unified_diff
-from aice.models import ChangeSet
+from vibex import git
+from vibex.diff import parse_unified_diff
+from vibex.models import ChangeSet
 
 
 def changes_between(repo, before_tree: str, prompt: str = "do the thing") -> ChangeSet:

@@ -1,7 +1,7 @@
 import json
 
-from aice import slop
-from aice.slop.common import mask_secrets
+from vibex import slop
+from vibex.slop.common import mask_secrets
 
 # Fake keys, split so secret scanners don't mistake the test file for a leak.
 FAKE_ANT = "sk-ant-" + "api03-abcdefghijklmnopqrstuvwxyz"
@@ -93,7 +93,7 @@ def test_unused_npm_dependency(repo):
 def test_scanner_crash_is_contained(repo, monkeypatch):
     before = snap(repo)
     repo.write("a.py", "import os\n")
-    from aice.slop import python
+    from vibex.slop import python
 
     def boom(*_a, **_k):
         raise RuntimeError("bad")
@@ -104,7 +104,7 @@ def test_scanner_crash_is_contained(repo, monkeypatch):
 
 
 def test_placeholder_only_in_comments_and_not_in_docs(repo):
-    from aice.slop.common import placeholder_at
+    from vibex.slop.common import placeholder_at
     assert placeholder_at("a.js", "x = 1 // TODO: finish")
     assert placeholder_at("a.py", "x = 1  # FIXME later")
     assert placeholder_at("a.tsx", "<p>Lorem ipsum dolor</p>")

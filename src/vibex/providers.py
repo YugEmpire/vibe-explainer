@@ -1,12 +1,12 @@
 """Who answers the AI step. Tried in order: Anthropic API, Claude Code CLI, none.
 
-- "anthropic": the official SDK (pip install "ai-code-explainer[api]") with
+- "anthropic": the official SDK (pip install "vibe-explainer[api]") with
   ANTHROPIC_API_KEY or an `ant auth login` profile.
 - "claude-cli": runs `claude -p` with the person's existing Claude Code login,
   so a Claude Code user needs no API key.
 - "none": no AI; the report still has the code facts and plain-English templates.
 
-Override with AICE_PROVIDER=anthropic|claude-cli|none, AICE_MODEL, AICE_EFFORT.
+Override with VIBEX_PROVIDER=anthropic|claude-cli|none, VIBEX_MODEL, VIBEX_EFFORT.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from .prompt import OUTPUT_SCHEMA, SYSTEM_PROMPT
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
-NESTED_ENV = "AICE_NESTED"  # set on the child `claude -p` so our own hooks stay quiet
+NESTED_ENV = "VIBEX_NESTED"  # set on the child `claude -p` so our own hooks stay quiet
 
 
 @dataclass
@@ -48,8 +48,8 @@ class AnthropicProvider(Provider):
     name = "anthropic"
 
     def __init__(self, model: str | None = None, effort: str | None = None, client=None):
-        self.model = model or os.environ.get("AICE_MODEL") or DEFAULT_MODEL
-        self.effort = effort or os.environ.get("AICE_EFFORT") or DEFAULT_EFFORT
+        self.model = model or os.environ.get("VIBEX_MODEL") or DEFAULT_MODEL
+        self.effort = effort or os.environ.get("VIBEX_EFFORT") or DEFAULT_EFFORT
         self._client = client
 
     def available(self) -> bool:
@@ -101,7 +101,7 @@ class AnthropicProvider(Provider):
         except anthropic.AuthenticationError as exc:
             raise ProviderError(
                 "The Anthropic API key or sign-in isn't valid. Run `ant auth login` or set "
-                "ANTHROPIC_API_KEY, or set AICE_PROVIDER=claude-cli to use your Claude Code login."
+                "ANTHROPIC_API_KEY, or set VIBEX_PROVIDER=claude-cli to use your Claude Code login."
             ) from exc
         except anthropic.RateLimitError as exc:
             raise ProviderError("The AI service is busy (rate limit). Try again in a minute.") from exc
@@ -126,7 +126,7 @@ class ClaudeCliProvider(Provider):
     name = "claude-cli"
 
     def __init__(self, model: str | None = None, timeout: int = 900, runner=None):
-        self.model = model or os.environ.get("AICE_MODEL") or ""
+        self.model = model or os.environ.get("VIBEX_MODEL") or ""
         self.timeout = timeout
         self._runner = runner or subprocess.run
 
@@ -208,13 +208,13 @@ class NoProvider(Provider):
 
 
 def choose_provider() -> Provider:
-    wanted = (os.environ.get("AICE_PROVIDER") or "auto").strip().lower()
+    wanted = (os.environ.get("VIBEX_PROVIDER") or "auto").strip().lower()
     options = {"anthropic": AnthropicProvider, "claude-cli": ClaudeCliProvider, "none": NoProvider}
     if wanted in options:
         return options[wanted]()
     if wanted != "auto":
         raise ProviderError(
-            f"AICE_PROVIDER is set to '{wanted}'. Use one of: auto, anthropic, claude-cli, none."
+            f"VIBEX_PROVIDER is set to '{wanted}'. Use one of: auto, anthropic, claude-cli, none."
         )
     for cls in (AnthropicProvider, ClaudeCliProvider):
         p = cls()

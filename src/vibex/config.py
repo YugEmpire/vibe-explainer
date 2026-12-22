@@ -1,9 +1,11 @@
 """Settings without environment variables.
 
-Read in this order (later wins): ~/.aice/config.json, then <project>/.aice.json,
-then environment variables (AICE_*), which always win.
+Read in this order (later wins): ~/.vibex/config.json, then <project>/.vibex.json,
+then environment variables (VIBEX_*), which always win.
+Files and variables from the old name still work: ~/.aice/config.json,
+<project>/.aice.json and AICE_* are read when the new ones aren't there.
 
-Example ~/.aice/config.json:
+Example ~/.vibex/config.json:
     {"provider": "claude-cli", "model": "claude-opus-5-5", "effort": "medium",
      "disabled": false, "learning": true}
 """
@@ -14,14 +16,15 @@ import json
 import os
 from pathlib import Path
 
-from .learning import home
+from . import adopt_old_settings
+from .learning import home_file
 
 KEYS = {
-    "provider": "AICE_PROVIDER",
-    "model": "AICE_MODEL",
-    "effort": "AICE_EFFORT",
-    "disabled": "AICE_DISABLE",
-    "learning": "AICE_LEARNING",
+    "provider": "VIBEX_PROVIDER",
+    "model": "VIBEX_MODEL",
+    "effort": "VIBEX_EFFORT",
+    "disabled": "VIBEX_DISABLE",
+    "learning": "VIBEX_LEARNING",
 }
 ALLOWED = {
     "provider": {"auto", "anthropic", "claude-cli", "none"},
@@ -39,14 +42,16 @@ def _read(path: Path) -> dict:
 
 def load(project_root: str | None = None) -> dict:
     merged: dict = {}
-    merged.update(_read(home() / "config.json"))
+    merged.update(_read(home_file("config.json")))
     if project_root:
-        merged.update(_read(Path(project_root) / ".aice.json"))
+        new = Path(project_root) / ".vibex.json"
+        merged.update(_read(new if new.exists() else Path(project_root) / ".aice.json"))
     return {k: v for k, v in merged.items() if k in KEYS}
 
 
 def apply(project_root: str | None = None) -> dict:
-    """Copy file settings into AICE_* variables that aren't already set."""
+    """Copy file settings into VIBEX_* variables that aren't already set."""
+    adopt_old_settings()
     settings = load(project_root)
     for key, value in settings.items():
         if key in ALLOWED and str(value) not in ALLOWED[key]:
@@ -66,4 +71,4 @@ def apply(project_root: str | None = None) -> dict:
 
 
 def learning_enabled() -> bool:
-    return os.environ.get("AICE_LEARNING", "1").strip().lower() not in ("0", "false", "off", "no")
+    return os.environ.get("VIBEX_LEARNING", "1").strip().lower() not in ("0", "false", "off", "no")

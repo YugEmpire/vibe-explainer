@@ -1,4 +1,4 @@
-"""`aice github`: run inside a GitHub Action on a push or pull request.
+"""`vibex github`: run inside a GitHub Action on a push or pull request.
 
 For repos written by Lovable, Bolt or any agent that pushes to GitHub:
 - pull_request: explains base..head, using the PR title and description as "what you asked";
@@ -19,10 +19,11 @@ from pathlib import Path
 
 from . import git, store
 from .diff import parse_unified_diff
-from .errors import AiceError
+from .errors import VibexError
 from .models import ChangeSet
 
-MARKER = "<!-- ai-code-explainer -->"
+MARKER = "<!-- vibe-explainer -->"
+OLD_MARKER = "<!-- ai-code-explainer -->"  # comments made before the rename get updated too
 MAX_COMMENT = 60_000  # GitHub allows 65,536 characters
 ZEROS = "0" * 40
 
@@ -66,7 +67,7 @@ def changes_from_event(event_name: str, event: dict, root: str) -> ChangeSet:
             code, mb = _run_git(["merge-base", base, head], root)
             before = mb.strip() if code == 0 and mb.strip() else base
             return _changes(root, before, head, [prompt] if prompt else [], agent)
-        raise AiceError("Couldn't find the pull request's commits. Use actions/checkout with fetch-depth: 0.")
+        raise VibexError("Couldn't find the pull request's commits. Use actions/checkout with fetch-depth: 0.")
     if event_name == "push":
         before, after = event.get("before") or "", event.get("after") or ""
         commits = event.get("commits") or []
@@ -75,12 +76,12 @@ def changes_from_event(event_name: str, event: dict, root: str) -> ChangeSet:
                             + [(c.get("author") or {}).get("email", "") for c in commits]
                             + [(event.get("pusher") or {}).get("name", "")])
         if not after or after == ZEROS:
-            raise AiceError("This push deleted a branch, so there's nothing to explain.")
+            raise VibexError("This push deleted a branch, so there's nothing to explain.")
         if not before or before == ZEROS or not _ensure_commit(root, before):
             code, parent = _run_git(["rev-parse", f"{after}^"], root)
             before = parent.strip() if code == 0 and parent.strip() else git.EMPTY_TREE
         return _changes(root, before, after, prompts[-20:], agent)
-    raise AiceError(f"aice github runs on push and pull_request events, not '{event_name}'.")
+    raise VibexError(f"vibex github runs on push and pull_request events, not '{event_name}'.")
 
 
 def _changes(root: str, before: str, after: str, prompts: list[str], agent: str) -> ChangeSet:
@@ -94,7 +95,7 @@ def _api(method: str, url: str, token: str, body: dict | None = None) -> tuple[i
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers={
         "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ai-code-explainer",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "vibe-explainer",
         **({"Content-Type": "application/json"} if data else {}),
     })
     try:
@@ -108,7 +109,7 @@ def _api(method: str, url: str, token: str, body: dict | None = None) -> tuple[i
 
 
 def comment_body(markdown: str, run_url: str) -> str:
-    footer = f"\n\n[Full report with line-by-line view]({run_url}) (download **ai-code-explainer-report** there)." \
+    footer = f"\n\n[Full report with line-by-line view]({run_url}) (download **vibe-explainer-report** there)." \
         if run_url else ""
     if len(markdown) + len(footer) + len(MARKER) + 2 > MAX_COMMENT:
         cut = MAX_COMMENT - len(footer) - len(MARKER) - 200
@@ -123,7 +124,8 @@ def post_pr_comment(api: str, repo: str, number: int, token: str, body: str) -> 
         status, items = _api("GET", f"{api}/repos/{repo}/issues/{number}/comments?per_page=100&page={page}", token)
         if status != 200 or not items:
             break
-        existing = next((c for c in items if MARKER in (c.get("body") or "")), None) or existing
+        existing = next((c for c in items if MARKER in (c.get("body") or "")
+                         or OLD_MARKER in (c.get("body") or "")), None) or existing
         if len(items) < 100:
             break
     if existing:
@@ -141,14 +143,14 @@ def run_github(write_report) -> int:
     try:
         event = json.loads(Path(event_path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise AiceError(f"Couldn't read the GitHub event ({exc}). This command only works inside GitHub Actions.")
+        raise VibexError(f"Couldn't read the GitHub event ({exc}). This command only works inside GitHub Actions.")
 
     changes = changes_from_event(event_name, event, root)
     if not changes.files:
         print("No file changes to explain.")
         return 0
-    if not (env.get("ANTHROPIC_API_KEY") or env.get("ANTHROPIC_AUTH_TOKEN")) and env.get("AICE_PROVIDER") != "none":
-        os.environ["AICE_PROVIDER"] = "none"
+    if not (env.get("ANTHROPIC_API_KEY") or env.get("ANTHROPIC_AUTH_TOKEN")) and env.get("VIBEX_PROVIDER") != "none":
+        os.environ["VIBEX_PROVIDER"] = "none"
         print("::warning::No ANTHROPIC_API_KEY secret, so the report has code checks only.")
 
     stem = store.new_report_stem(root)
@@ -169,14 +171,14 @@ def run_github(write_report) -> int:
     repo = env.get("GITHUB_REPOSITORY", "")
     body = comment_body(markdown, run_url)
 
-    if event_name.startswith("pull_request") and env.get("AICE_COMMENT", "true") == "true":
+    if event_name.startswith("pull_request") and env.get("VIBEX_COMMENT", "true") == "true":
         number = (event.get("pull_request") or {}).get("number")
         if token and repo and number:
             result = post_pr_comment(api, repo, int(number), token, body)
             print(f"PR comment {result}.")
             if result.startswith("failed"):
                 print("::warning::Couldn't comment on the PR. Give the workflow `pull-requests: write` permission.")
-    elif event_name == "push" and env.get("AICE_COMMIT_COMMENT", "false") == "true" and token and repo:
+    elif event_name == "push" and env.get("VIBEX_COMMIT_COMMENT", "false") == "true" and token and repo:
         status, _ = _api("POST", f"{api}/repos/{repo}/commits/{event.get('after')}/comments", token, {"body": body})
         print("Commit comment created." if status == 201 else
               f"::warning::Couldn't comment on the commit ({status}). It needs `contents: write` permission.")

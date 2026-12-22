@@ -5,8 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from aice import cli, providers, slop
-from aice.render import summary
+from vibex import cli, providers, slop
+from vibex.render import summary
 from helpers import changes_between, snap
 
 
@@ -44,7 +44,7 @@ def test_doctor_ok_when_claude_code_is_signed_in(repo, monkeypatch, capsys):
 
 def test_auto_skips_signed_out_claude_code(monkeypatch):
     _fake_claude(monkeypatch, False)
-    monkeypatch.setenv("AICE_PROVIDER", "auto")
+    monkeypatch.setenv("VIBEX_PROVIDER", "auto")
     assert providers.choose_provider().name == "none"  # code checks only, with a clear note
     _fake_claude(monkeypatch, True)
     assert providers.choose_provider().name == "claude-cli"

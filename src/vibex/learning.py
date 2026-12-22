@@ -1,9 +1,9 @@
 """Learning memory: explains less as the person understands more.
 
-Stored on the person's own computer in ~/.aice/learning.json (or $AICE_HOME).
+Stored on the person's own computer in ~/.vibex/learning.json (or $VIBEX_HOME).
 - Every word in a report's glossary counts as "seen" once.
 - A word seen 3+ times is "familiar": the AI defines it only if it really matters.
-- A word the person marks as known (`aice learn WORD`, or the button in a report)
+- A word the person marks as known (`vibex learn WORD`, or the button in a report)
   is never defined again.
 - The level (beginner → getting there → confident) tells the AI how much detail to give.
 """
@@ -29,7 +29,22 @@ LEVEL_GUIDE = {
 
 
 def home() -> Path:
+    return Path(os.environ.get("VIBEX_HOME") or Path.home() / ".vibex")
+
+
+def old_home() -> Path:
+    """Where the old name (AI Code Explainer) kept its files. Read, never written."""
     return Path(os.environ.get("AICE_HOME") or Path.home() / ".aice")
+
+
+def home_file(name: str) -> Path:
+    """The file in the new home, or in the old home if only that one exists."""
+    new = home() / name
+    if not new.exists() and not os.environ.get("VIBEX_HOME"):
+        old = old_home() / name
+        if old.exists():
+            return old
+    return new
 
 
 def _norm(term: str) -> str:
@@ -44,14 +59,15 @@ class Learner:
     # ---- loading and saving
     @classmethod
     def load(cls, path: Path | None = None) -> "Learner":
-        path = path or home() / "learning.json"
+        save_to = path or home() / "learning.json"
+        path = path or home_file("learning.json")  # reads the old file once; saves go to the new home
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             terms = data.get("terms", {}) if isinstance(data, dict) else {}
         except (OSError, ValueError):
             terms = {}
         clean = {k: v for k, v in terms.items() if isinstance(v, dict)}
-        return cls(terms=clean, path=path)
+        return cls(terms=clean, path=save_to)
 
     def save(self) -> None:
         if self.path is None:

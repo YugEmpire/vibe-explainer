@@ -5,8 +5,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from aice.errors import ProviderError
-from aice.providers import AnthropicProvider, ClaudeCliProvider, NoProvider, choose_provider
+from vibex.errors import ProviderError
+from vibex.providers import AnthropicProvider, ClaudeCliProvider, NoProvider, choose_provider
 
 ANSWER = {"summary": "s", "intent": {"you_asked": "", "ai_understood": "", "ai_wrote": "", "mismatches": []},
           "files": [], "slop_explanations": [], "glossary": []}
@@ -29,7 +29,7 @@ def test_cli_structured_output():
     assert res.data == ANSWER and res.model == "claude-opus-5-5"
     cmd, kwargs = calls[0]
     assert "-p" in cmd and "--json-schema" in cmd and "--no-session-persistence" in cmd
-    assert kwargs["env"]["AICE_NESTED"] == "1"  # our own hooks stay quiet in the child
+    assert kwargs["env"]["VIBEX_NESTED"] == "1"  # our own hooks stay quiet in the child
     assert kwargs["input"] == "hello"
 
 
@@ -50,9 +50,9 @@ def test_cli_errors_are_friendly(stdout, code):
 
 
 def test_choose_provider(monkeypatch):
-    monkeypatch.setenv("AICE_PROVIDER", "none")
+    monkeypatch.setenv("VIBEX_PROVIDER", "none")
     assert isinstance(choose_provider(), NoProvider)
-    monkeypatch.setenv("AICE_PROVIDER", "bogus")
+    monkeypatch.setenv("VIBEX_PROVIDER", "bogus")
     with pytest.raises(ProviderError):
         choose_provider()
 
