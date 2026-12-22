@@ -1,5 +1,5 @@
-from aice import slop
-from aice.slop.textcode import blank_strings_and_comments, matching_brace
+from vibex import slop
+from vibex.slop.textcode import blank_strings_and_comments, matching_brace
 from helpers import changes_between, snap
 
 

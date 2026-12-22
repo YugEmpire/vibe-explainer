@@ -47,10 +47,16 @@ def scan(changes: ChangeSet) -> list[Finding]:
             seen.add(key)
             unique.append(f)
     # A function that is both empty and unused is unfinished work, not something to throw away.
-    stubs = {(f.file, f.symbol) for f in unique if f.kind == "stub"}
+    # Report it once, as one finding, rather than as "never used" plus "empty".
+    stubs = {(f.file, f.symbol, f.line): f for f in unique if f.kind == "stub"}
+    merged: set[int] = set()
     for f in unique:
-        if f.kind == "never_called" and (f.file, f.symbol) in stubs:
+        stub = stubs.get((f.file, f.symbol, f.line))
+        if f.kind == "never_called" and stub is not None:
             f.safety = "check_first"
+            f.evidence = f"`{f.symbol}` is empty (no real code inside) and nothing uses it."
             f.reason = "It's empty and unused, which usually means unfinished work rather than leftovers."
+            merged.add(id(stub))
+    unique = [f for f in unique if id(f) not in merged]
     unique.sort(key=lambda f: (f.file, f.line))
     return unique

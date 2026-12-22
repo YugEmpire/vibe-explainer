@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .errors import AiceError, GitMissing, NotAGitRepo
+from .errors import VibexError, GitMissing, NotAGitRepo
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's built-in empty tree
 
@@ -35,7 +35,7 @@ def _git(args: list[str], cwd: str, env: dict | None = None, check: bool = True)
         errors="replace",
     )
     if check and proc.returncode != 0:
-        raise AiceError(f"git {' '.join(args[:2])} failed: {proc.stderr.strip()}")
+        raise VibexError(f"git {' '.join(args[:2])} failed: {proc.stderr.strip()}")
     return proc.stdout
 
 
@@ -62,7 +62,7 @@ def has_head(root: str) -> bool:
 
 def snapshot(root: str) -> str:
     """Return the tree id of the working folder as it is right now."""
-    fd, index_path = tempfile.mkstemp(prefix="aice-index-")
+    fd, index_path = tempfile.mkstemp(prefix="vibex-index-")
     os.close(fd)
     os.unlink(index_path)  # git wants to create the index file itself
     env = {"GIT_INDEX_FILE": index_path}
@@ -86,12 +86,22 @@ def resolve_tree(root: str, ref: str) -> str:
     return _git(["rev-parse", f"{ref}^{{tree}}"], root).strip()
 
 
-def count_word_outside(root: str, word: str, skip: tuple[str, int] | None = None) -> int:
+# Never count these as "code that uses something": our reports, and saved diffs/patches,
+# which mention every changed name.
+_EXCLUDES = [":(exclude).explainer", ":(exclude,glob)**/*.diff", ":(exclude,glob)**/*.patch"]
+
+
+def _excludes(ignore=()) -> list[str]:
+    return _EXCLUDES + [f":(exclude,literal){p}" for p in ignore if p]
+
+
+def count_word_outside(root: str, word: str, skip: tuple | None = None, ignore=()) -> int:
     """Count lines in the working folder (tracked + untracked, not ignored)
-    that mention `word` as a whole word. `skip` = (path, line) to ignore."""
+    that mention `word` as a whole word. `skip` = (path, line) or (path, first, last)
+    lines to ignore (the definition itself); `ignore` = extra paths to leave out."""
     proc = subprocess.run(
         ["git", "-c", "core.quotePath=false", "grep", "-n", "-w", "-I",
-         "--untracked", "-F", "-e", word, "--", ".", ":(exclude).explainer"],
+         "--untracked", "-F", "-e", word, "--", ".", *_excludes(ignore)],
         cwd=root,
         capture_output=True,
         text=True,
@@ -105,7 +115,8 @@ def count_word_outside(root: str, word: str, skip: tuple[str, int] | None = None
         parts = line.split(":", 2)
         if len(parts) < 3:
             continue
-        if skip and parts[0] == skip[0] and parts[1] == str(skip[1]):
+        if skip and parts[0] == skip[0] and parts[1].isdigit() \
+                and skip[1] <= int(parts[1]) <= (skip[2] if len(skip) > 2 and skip[2] else skip[1]):
             continue
         count += 1
     return count
@@ -134,12 +145,12 @@ def exclude_folder(root: str, name: str = ".explainer/") -> None:
             fh.write(name + "\n")
 
 
-def files_mentioning(root: str, text: str) -> list[str] | None:
+def files_mentioning(root: str, text: str, ignore=()) -> list[str] | None:
     """Files in the working folder that contain `text` (plain substring).
     None if the search itself failed."""
     proc = subprocess.run(
         ["git", "-c", "core.quotePath=false", "grep", "-l", "-I", "--untracked",
-         "-F", "-e", text, "--", ".", ":(exclude).explainer"],
+         "-F", "-e", text, "--", ".", *_excludes(ignore)],
         cwd=root,
         capture_output=True,
         text=True,

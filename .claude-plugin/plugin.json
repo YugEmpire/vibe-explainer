@@ -1,11 +1,12 @@
 {
-  "name": "ai-code-explainer",
-  "displayName": "AI Code Explainer",
+  "name": "vibe-explainer",
+  "displayName": "Vibe Explainer",
   "description": "After each Claude Code turn that changes code, writes a plain-English report: what you asked vs what the AI understood vs what it wrote, a line-by-line explanation that gets shorter as you learn, and a list of sloppy or unused code with whether it's safe to remove.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": {
     "name": "Yug"
   },
+  "license": "MIT",
   "keywords": [
     "explain",
     "vibe-coding",

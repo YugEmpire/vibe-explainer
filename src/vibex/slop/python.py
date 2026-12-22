@@ -162,7 +162,10 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                 is_dunder = name.startswith("__") and name.endswith("__")
                 is_test = name.startswith(("test_", "Test")) or "/test" in f.path or f.path.startswith("test")
                 if not (is_dunder or is_test):
-                    refs = git.count_word_outside(changes.repo_root, name, skip=(f.path, node.lineno))
+                    refs = git.count_word_outside(
+                        changes.repo_root, name,
+                        skip=(f.path, node.lineno, getattr(node, "end_lineno", None)),
+                        ignore=changes.ignore_paths)
                     if refs == 0:
                         decorated = bool(getattr(node, "decorator_list", []))
                         private = name.startswith("_")

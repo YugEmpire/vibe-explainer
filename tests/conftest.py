@@ -32,14 +32,14 @@ def repo(tmp_path, monkeypatch):
     _git(root, "config", "user.name", "Test")
     _git(root, "config", "commit.gpgsign", "false")
     monkeypatch.chdir(root)
-    for var in ("AICE_NESTED", "AICE_DISABLE", "AICE_SYNC", "AICE_MODEL"):
+    for var in ("VIBEX_NESTED", "VIBEX_DISABLE", "VIBEX_SYNC", "VIBEX_MODEL"):
         monkeypatch.delenv(var, raising=False)
     return Repo(root)
 
 
 @pytest.fixture(autouse=True)
 def _restore_env():
-    # Settings files write AICE_* variables; put the environment back after each test.
+    # Settings files write VIBEX_* variables; put the environment back after each test.
     saved = dict(os.environ)
     yield
     os.environ.clear()
@@ -48,12 +48,12 @@ def _restore_env():
 
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch, tmp_path_factory):
-    # Each test gets its own settings and learning memory, never the real ~/.aice.
-    monkeypatch.setenv("AICE_HOME", str(tmp_path_factory.mktemp("aice-home")))
-    for var in ("AICE_EFFORT", "AICE_LEARNING"):
+    # Each test gets its own settings and learning memory, never the real ~/.vibex.
+    monkeypatch.setenv("VIBEX_HOME", str(tmp_path_factory.mktemp("vibex-home")))
+    for var in ("VIBEX_EFFORT", "VIBEX_LEARNING"):
         monkeypatch.delenv(var, raising=False)
     # Tests never call a real AI unless they inject a fake.
-    monkeypatch.setenv("AICE_PROVIDER", os.environ.get("AICE_TEST_PROVIDER", "none"))
+    monkeypatch.setenv("VIBEX_PROVIDER", os.environ.get("VIBEX_TEST_PROVIDER", "none"))
     # The fake API server runs on this machine; never send it through a proxy.
     for var in ("NO_PROXY", "no_proxy"):
         monkeypatch.setenv(var, ",".join(filter(None, [os.environ.get(var), "127.0.0.1", "localhost"])))

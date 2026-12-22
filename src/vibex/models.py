@@ -72,6 +72,7 @@ class ChangeSet:
     repo_root: str
     agent: str = "unknown"
     raw_diff: str = ""
+    ignore_paths: list[str] = field(default_factory=list)  # e.g. the --diff-file itself
 
     def file(self, path: str) -> FileChange | None:
         for f in self.files:

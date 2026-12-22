@@ -176,16 +176,16 @@ def to_html(r: Report) -> str:
     if ex.get("glossary"):
         w("<h2>Words used above</h2><div class='card'>")
         w("<p class='why'>Already know a word? Press its button and paste what it copies into Claude Code. "
-          "If you use the command line tool instead, run <code>aice learn</code> followed by the word. "
+          "If you use the command line tool instead, run <code>vibex learn</code> followed by the word. "
           "Future reports won't explain that word again.</p><dl>")
         for g in ex["glossary"]:
-            cmd = f'/ai-code-explainer:learned "{g["term"]}"'
+            cmd = f'/vibe-explainer:learned "{g["term"]}"'
             w(f"<dt>{E(g['term'])}<button class='know' type='button' data-cmd='{E(cmd, quote=True)}'>"
               f"I know this</button></dt><dd>{E(g['meaning'])}</dd>")
         w("</dl></div>")
 
     w("<h2>About this report</h2><div class='card why'>")
-    w(f"Made by AI Code Explainer {E(__version__)} using {E(_who(r))}. ")
+    w(f"Made by Vibe Explainer {E(__version__)} using {E(_who(r))}. ")
     w("The clean-up list comes from code checks, not from the AI. The AI only explains it in plain English, "
       "and every line it mentions was checked against the real change.")
     if r.problems:
@@ -225,7 +225,7 @@ def summary(r: Report, html_name: str) -> dict:
         "safe_to_remove": sum(1 for f in r.findings if f.safety == "safe_to_remove"),
         "check_first": sum(1 for f in r.findings if f.safety == "check_first"),
         "keep": sum(1 for f in r.findings if f.safety == "keep"),
-        "paths": [f.display_path for f in r.changes.files[:3]],
+        "paths": [f.display_path for f in r.changes.files[:200]],
         "high_mismatches": sum(1 for m in mms if m.get("severity") == "high"),
         "agent": r.changes.agent,
         "explained": r.explanation is not None,
@@ -235,7 +235,7 @@ def summary(r: Report, html_name: str) -> dict:
 def _index_title(d: dict) -> str:
     if d.get("prompt"):
         return d["prompt"]
-    paths = d.get("paths") or []
+    paths = (d.get("paths") or [])[:3]
     more = d.get("files", 0) - len(paths)
     files = ", ".join(paths) + (f" and {more} more" if more > 0 else "")
     return "No prompt given" + (f" · {files}" if files else "")
@@ -343,5 +343,5 @@ def to_markdown(r: Report) -> str:
         lines.append("")
     if ex.get("glossary"):
         lines += ["## Words used above", ""] + [f"- **{g['term']}:** {g['meaning']}" for g in ex["glossary"]] + [""]
-    lines.append(f"_Made by AI Code Explainer {__version__} using {_who(r)}._")
+    lines.append(f"_Made by Vibe Explainer {__version__} using {_who(r)}._")
     return "\n".join(lines) + "\n"

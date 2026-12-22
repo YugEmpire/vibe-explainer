@@ -160,7 +160,7 @@ def _unused_npm_deps(changes: ChangeSet, f, ids) -> list[Finding]:
                 continue
             if pkg in scripts:
                 continue
-            hits = git.files_mentioning(changes.repo_root, pkg)
+            hits = git.files_mentioning(changes.repo_root, pkg, ignore=changes.ignore_paths)
             if hits is None:
                 continue
             others = [p for p in hits if PurePosixPath(p).name not in _LOCKFILES]
@@ -186,7 +186,7 @@ def _unused_pip_deps(changes: ChangeSet, f, ids) -> list[Finding]:
                 continue
             pkg = m.group(1)
             module = pkg.lower().replace("-", "_")
-            hits = git.files_mentioning(changes.repo_root, module)
+            hits = git.files_mentioning(changes.repo_root, module, ignore=changes.ignore_paths)
             if hits is None:
                 continue
             others = [p for p in hits if PurePosixPath(p).name not in _LOCKFILES]

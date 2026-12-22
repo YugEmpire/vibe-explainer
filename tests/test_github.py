@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from aice import cli, github
+from vibex import cli, github
 
 
 def git(root, *args):

@@ -1,10 +1,10 @@
 """Fixes from Yug's v0.2.0 test pass."""
 import json
 
-from aice import cli, slop
-from aice.pipeline import run
-from aice.providers import NoProvider
-from aice.render import to_html, to_index, to_markdown
+from vibex import cli, slop
+from vibex.pipeline import run
+from vibex.providers import NoProvider
+from vibex.render import to_html, to_index, to_markdown
 from helpers import changes_between, snap
 
 
@@ -135,7 +135,7 @@ def test_scanners_dont_crash_on_this_repos_own_source(repo):
     import shutil
     from pathlib import Path
     before = snap(repo)
-    src = Path(__file__).resolve().parents[1] / "src" / "aice"
-    shutil.copytree(src, repo.root / "src" / "aice")
+    src = Path(__file__).resolve().parents[1] / "src" / "vibex"
+    shutil.copytree(src, repo.root / "src" / "vibex")
     found = slop.scan(changes_between(repo, before))
     assert not [f for f in found if f.kind == "scanner_error"], [f.evidence for f in found if f.kind == "scanner_error"]

@@ -62,7 +62,7 @@ def log(root: str, message: str) -> None:
     try:
         d = base(root) / "logs"
         d.mkdir(exist_ok=True)
-        with (d / "aice.log").open("a", encoding="utf-8") as fh:
+        with (d / "vibex.log").open("a", encoding="utf-8") as fh:
             fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + message.rstrip() + "\n")
     except OSError:
         pass

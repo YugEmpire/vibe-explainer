@@ -1,4 +1,4 @@
-from aice.diff import numbered_diff, parse_unified_diff
+from vibex.diff import numbered_diff, parse_unified_diff
 
 SAMPLE = """\
 diff --git a/app.py b/app.py

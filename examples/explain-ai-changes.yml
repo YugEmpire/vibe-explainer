@@ -17,6 +17,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: YugEmpire/ai-code-explainer@main
+      - uses: YugEmpire/vibe-explainer@main
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

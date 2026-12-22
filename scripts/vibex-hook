@@ -1,10 +1,10 @@
 #!/bin/sh
-# Runs the AI Code Explainer hook with whichever Python is installed.
+# Runs the Vibe Explainer hook with whichever Python is installed.
 # Never fails the user's Claude Code session: any problem exits 0 quietly.
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 for PY in python3 python py; do
   if command -v "$PY" >/dev/null 2>&1; then
-    PYTHONPATH="$DIR/src${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m aice.cli hook "$1" || exit 0
+    PYTHONPATH="$DIR/src${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m vibex.cli hook "$1" || exit 0
     exit 0
   fi
 done

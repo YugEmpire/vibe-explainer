@@ -1,10 +1,10 @@
 import json
 import os
 
-from aice import cli, config
-from aice.learning import Learner
-from aice.pipeline import run
-from aice.render import to_html
+from vibex import cli, config
+from vibex.learning import Learner
+from vibex.pipeline import run
+from vibex.render import to_html
 from helpers import changes_between, snap
 from test_verify_pipeline import FakeProvider, good_answer
 
@@ -56,26 +56,26 @@ def test_learn_command(capsys):
 
 
 def test_settings_file_and_env_priority(repo, monkeypatch):
-    home = os.environ["AICE_HOME"]
+    home = os.environ["VIBEX_HOME"]
     with open(os.path.join(home, "config.json"), "w") as fh:
         json.dump({"model": "from-home", "effort": "high", "provider": "bogus-value", "disabled": True}, fh)
-    (repo.root / ".aice.json").write_text(json.dumps({"model": "from-project"}))
-    monkeypatch.delenv("AICE_MODEL", raising=False)
-    monkeypatch.delenv("AICE_DISABLE", raising=False)
-    monkeypatch.setenv("AICE_EFFORT", "low")
+    (repo.root / ".vibex.json").write_text(json.dumps({"model": "from-project"}))
+    monkeypatch.delenv("VIBEX_MODEL", raising=False)
+    monkeypatch.delenv("VIBEX_DISABLE", raising=False)
+    monkeypatch.setenv("VIBEX_EFFORT", "low")
     config.apply(str(repo.root))
-    assert os.environ["AICE_MODEL"] == "from-project"   # project beats home
-    assert os.environ["AICE_EFFORT"] == "low"            # environment beats files
-    assert os.environ["AICE_PROVIDER"] == "none"         # invalid value ignored (test default stays)
-    assert os.environ["AICE_DISABLE"] == "1"
+    assert os.environ["VIBEX_MODEL"] == "from-project"   # project beats home
+    assert os.environ["VIBEX_EFFORT"] == "low"            # environment beats files
+    assert os.environ["VIBEX_PROVIDER"] == "none"         # invalid value ignored (test default stays)
+    assert os.environ["VIBEX_DISABLE"] == "1"
 
 
 def test_disabled_in_settings_stops_hooks(repo, monkeypatch, capsys):
     import io, sys
-    (repo.root / ".aice.json").write_text(json.dumps({"disabled": True}))
+    (repo.root / ".vibex.json").write_text(json.dumps({"disabled": True}))
     repo.write("a.txt", "a\n")
     repo.commit()
-    monkeypatch.delenv("AICE_DISABLE", raising=False)
+    monkeypatch.delenv("VIBEX_DISABLE", raising=False)
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"session_id": "s", "cwd": str(repo.root), "prompt": "x"})))
     cli.main(["hook", "capture"])
     assert not (repo.root / ".explainer" / "pending" / "s.json").exists()

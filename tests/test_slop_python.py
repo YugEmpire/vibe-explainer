@@ -1,4 +1,4 @@
-from aice import slop
+from vibex import slop
 from helpers import changes_between, snap
 
 
@@ -71,7 +71,7 @@ class Thing:
     assert found[("never_called", "page")].safety == "check_first"  # decorated
     assert found[("never_called", "unused_method")].safety == "check_first"  # method
     assert ("never_called", "__repr__") not in found
-    assert ("stub", "_helper") in found
+    assert ("stub", "_helper") not in found  # empty + unused is one finding (never_called), not two
     assert ("swallowed_error", "ValueError") in found
     assert found[("duplicate", "copy_of_existing")].evidence.count("existing") >= 1
 
