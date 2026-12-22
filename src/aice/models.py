@@ -91,6 +91,10 @@ class Finding:
     safety: Safety
     reason: str  # why that safety level, written by code
     plain_english: str = ""  # filled by the AI step, or by a template offline
+    # For duplicates: the existing code this is a copy of.
+    related_symbol: str = ""
+    related_file: str = ""
+    related_line: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)

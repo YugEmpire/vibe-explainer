@@ -49,7 +49,7 @@ def scan(changes: ChangeSet) -> list[Finding]:
     # A function that is both empty and unused is unfinished work, not something to throw away.
     stubs = {(f.file, f.symbol) for f in unique if f.kind == "stub"}
     for f in unique:
-        if f.kind == "never_called" and (f.file, f.symbol) in stubs and f.safety == "safe_to_remove":
+        if f.kind == "never_called" and (f.file, f.symbol) in stubs:
             f.safety = "check_first"
             f.reason = "It's empty and unused, which usually means unfinished work rather than leftovers."
     unique.sort(key=lambda f: (f.file, f.line))

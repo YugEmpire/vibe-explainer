@@ -116,7 +116,14 @@ def to_html(r: Report) -> str:
         w("<div>The code checker found nothing to clean up in this change.</div>")
     for f in r.findings:
         loc = f"<a href='#{_anchor(f.file, f.line)}'>{E(f.file)} line {f.line}</a>" if f.file else ""
-        w(f"<div class='item'>{_safety_badge(f.safety)}<div><div>{E(f.plain_english)}</div>"
+        copy_of = ""
+        if f.related_file:
+            target = f"{E(f.related_symbol)} in {E(f.related_file)} line {f.related_line}"
+            rel = r.changes.file(f.related_file)
+            if rel is not None and f.related_line in rel.new_side_line_numbers():
+                target = f"<a href='#{_anchor(f.related_file, f.related_line)}'>{target}</a>"
+            copy_of = f"<div class='why'>Copy of: {target}</div>"
+        w(f"<div class='item'>{_safety_badge(f.safety)}<div><div>{E(f.plain_english)}</div>{copy_of}"
           f"<div class='why'>{loc} · {E(f.reason)}</div></div></div>")
     w("</div>")
 
@@ -216,10 +223,22 @@ def summary(r: Report, html_name: str) -> dict:
         "dels": sum(f.counts()[1] for f in r.changes.files),
         "findings": len(r.findings),
         "safe_to_remove": sum(1 for f in r.findings if f.safety == "safe_to_remove"),
+        "check_first": sum(1 for f in r.findings if f.safety == "check_first"),
+        "keep": sum(1 for f in r.findings if f.safety == "keep"),
+        "paths": [f.display_path for f in r.changes.files[:3]],
         "high_mismatches": sum(1 for m in mms if m.get("severity") == "high"),
         "agent": r.changes.agent,
         "explained": r.explanation is not None,
     }
+
+
+def _index_title(d: dict) -> str:
+    if d.get("prompt"):
+        return d["prompt"]
+    paths = d.get("paths") or []
+    more = d.get("files", 0) - len(paths)
+    files = ", ".join(paths) + (f" and {more} more" if more > 0 else "")
+    return "No prompt given" + (f" · {files}" if files else "")
 
 
 def to_index(items: list[dict]) -> str:
@@ -236,15 +255,19 @@ def to_index(items: list[dict]) -> str:
         flags = []
         if d.get("high_mismatches"):
             flags.append(f"<span class='badge high'>{d['high_mismatches']} serious mismatch(es)</span>")
-        if d.get("safe_to_remove"):
-            flags.append(f"<span class='badge safe_to_remove'>{d['safe_to_remove']} safe to remove</span>")
-        if d.get("findings") and d.get("findings") != d.get("safe_to_remove"):
-            flags.append(f"<span class='badge check_first'>{d['findings'] - d.get('safe_to_remove', 0)} to check</span>")
+        safe, keep = d.get("safe_to_remove", 0), d.get("keep", 0)
+        check = d.get("check_first", d.get("findings", 0) - safe - keep)  # older records lack check_first
+        if safe:
+            flags.append(f"<span class='badge safe_to_remove'>{safe} safe to remove</span>")
+        if check:
+            flags.append(f"<span class='badge check_first'>{check} to check first</span>")
+        if keep:
+            flags.append(f"<span class='badge keep'>{keep} to keep and fix</span>")
         out.append(
             f"<div class='card'><div class='meta'>{E(when)} · {E(str(d.get('agent', '')))} · "
             f"{d.get('files', 0)} file(s), +{d.get('adds', 0)} −{d.get('dels', 0)}</div>"
             f"<h3 style='margin:6px 0'><a href='reports/{E(str(d.get('html', '')), quote=True)}'>"
-            f"{E(d.get('prompt') or 'No prompt captured')}</a></h3>"
+            f"{E(_index_title(d))}</a></h3>"
             f"<div>{E(d.get('summary', ''))}</div><div style='margin-top:8px;display:flex;gap:6px;flex-wrap:wrap'>"
             f"{''.join(flags)}</div></div>")
     out.append("</main></body></html>")
@@ -300,7 +323,9 @@ def to_markdown(r: Report) -> str:
         lines.append("Nothing found.")
     for f in r.findings:
         loc = f" — `{f.file}` line {f.line}" if f.file else ""
-        lines.append(f"- **{SAFETY_LABEL.get(f.safety, f.safety)}**{loc}: {f.plain_english} _{f.reason}_")
+        copy_of = (f" Copy of `{f.related_symbol}` in `{f.related_file}` line {f.related_line}."
+                   if f.related_file else "")
+        lines.append(f"- **{SAFETY_LABEL.get(f.safety, f.safety)}**{loc}: {f.plain_english}{copy_of} _{f.reason}_")
     lines += ["", "## Line by line", ""]
     files_ex = {fd["path"]: fd for fd in ex.get("files", [])}
     for fc in r.changes.files:

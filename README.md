@@ -176,7 +176,7 @@ pytest
 
 | Language | Checks |
 |---|---|
-| Python | Unused imports, functions/classes nothing uses, copies of existing functions (anywhere in the project), empty stubs, hidden errors, broken syntax |
+| Python | Unused imports, functions/classes nothing uses, copies of existing functions (anywhere in the project), empty stubs, hidden errors, leftover print()/breakpoint(), broken syntax |
 | JavaScript / TypeScript | Unused imports, functions nothing uses, copies of existing functions, empty or "not implemented" functions, values nobody reads, hidden errors, leftover console.log, unused npm packages |
 | Go, Rust, Java, Kotlin, C#, PHP, Ruby, Swift | Hidden errors, unfinished stubs (todo!, TODO(), NotImplemented…), leftover debug output, functions nothing uses |
 | Any file | Placeholders and TODO notes, passwords and keys written into code |

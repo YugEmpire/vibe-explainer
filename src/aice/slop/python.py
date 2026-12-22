@@ -203,9 +203,38 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                                 evidence=f"`{name}` has exactly the same code inside as `{oname}` ({ofile} line {oline}).",
                                 safety="check_first",
                                 reason="Two copies of the same code drift apart when only one gets fixed.",
+                                related_symbol=oname, related_file=ofile, related_line=oline,
                             ))
                         else:
                             bodies.setdefault(key, (f.path, node.lineno, name))
+
+            # 5. Leftover debug output: print(), breakpoint(), pdb.set_trace()
+            if isinstance(node, ast.Call) and node.lineno in added and not is_test:
+                fn = node.func
+                fname = fn.id if isinstance(fn, ast.Name) else (
+                    f"{fn.value.id}.{fn.attr}" if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
+                    else "")
+                if fname in ("breakpoint", "pdb.set_trace", "ipdb.set_trace"):
+                    findings.append(Finding(
+                        id=ids(), kind="debug_leftover", file=f.path, line=node.lineno, symbol=fname,
+                        evidence=f"`{fname}()` stops the program here so a developer can inspect it.",
+                        safety="safe_to_remove",
+                        reason="It pauses the program for debugging, which nobody wants in a finished app.",
+                    ))
+                elif fname == "print":
+                    alone = isinstance(parents.get(node), ast.Expr)
+                    words = " ".join(
+                        str(v.value) for a in node.args for v in ast.walk(a)
+                        if isinstance(v, ast.Constant) and isinstance(v.value, str))
+                    debug_text = "debug" in words.lower()
+                    findings.append(Finding(
+                        id=ids(), kind="debug_leftover", file=f.path, line=node.lineno, symbol="print",
+                        evidence="A print() line writes to the screen.",
+                        safety="safe_to_remove" if (alone and debug_text) else "check_first",
+                        reason=("It prints a debugging message; the program works the same without it."
+                                if (alone and debug_text) else
+                                "It prints to the screen. That may be debugging left behind, or output the program needs."),
+                    ))
 
             # 4. Errors that disappear silently
             if isinstance(node, ast.ExceptHandler) and node.lineno in added:

@@ -22,7 +22,8 @@ TEMPLATES = {
     "unused_import": "This line brings in `{symbol}`, but nothing in the file uses it. It's clutter.",
     "never_called": "`{symbol}` was written but nothing ever runs it, so it has no effect on your app.",
     "stub": "`{symbol}` looks like a finished piece of code but is empty inside, so it does nothing yet.",
-    "duplicate": "`{symbol}` is a copy of code that already exists. If one copy gets fixed, the other won't.",
+    "duplicate": "`{symbol}` is a copy of `{related_symbol}` ({related_file} line {related_line}). "
+                 "If one copy gets fixed, the other won't.",
     "swallowed_error": "When something goes wrong here, the error is hidden instead of reported, so you'd never know.",
     "debug_leftover": "This prints a debugging message. It was useful while building, but the app may not need it.",
     "unused_variable": "`{symbol}` is given a value that nothing ever reads.",
@@ -57,7 +58,12 @@ class Report:
 
 def _fill_templates(findings: list[Finding], ai: dict[str, str]) -> None:
     for f in findings:
-        f.plain_english = ai.get(f.id) or TEMPLATES.get(f.kind, f.evidence).format(symbol=f.symbol)
+        template = TEMPLATES.get(f.kind, f.evidence)
+        if f.kind == "duplicate" and not f.related_file:
+            template = "`{symbol}` is a copy of code that already exists. If one copy gets fixed, the other won't."
+        f.plain_english = ai.get(f.id) or template.format(
+            symbol=f.symbol, related_symbol=f.related_symbol, related_file=f.related_file,
+            related_line=f.related_line)
 
 
 def run(changes: ChangeSet, provider: Provider, max_attempts: int = 2,
