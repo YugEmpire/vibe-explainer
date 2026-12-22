@@ -10,7 +10,8 @@ import re
 from pathlib import PurePosixPath
 
 from .. import git
-from .textcode import blank_strings_and_comments, line_of, matching_brace, normalise_body
+from .textcode import (blank_strings_and_comments, block_end_line, line_of, line_start, matching_brace,
+                       normalise_body)
 from ..models import ChangeSet, FileChange, Finding
 
 JS_EXT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
@@ -186,6 +187,17 @@ def _collect_existing(changes: ChangeSet, bodies: dict) -> None:
                 bodies.setdefault(norm, (path, def_line, name))
 
 
+def _body_end(clean: str, line_index: int, m: re.Match) -> int | None:
+    """Last line of the function's own body, so its own text (e.g. its log message)
+    doesn't count as somebody using it."""
+    if m.re is _ARROW_RE:
+        pos = line_index + m.end()
+        if not clean[pos:pos + 200].lstrip().startswith("{"):
+            return None
+        return block_end_line(clean, pos)
+    return block_end_line(clean, line_index + m.end() - 1)  # start at the "(" of the parameters
+
+
 def scan(changes: ChangeSet, ids) -> list[Finding]:
     findings: list[Finding] = []
     bodies: dict[str, tuple[str, int, str]] = {}
@@ -200,6 +212,7 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
         if text is None:
             continue
         lines = text.splitlines()
+        clean = blank_strings_and_comments(text, "ts")
 
         # 1. Imports nothing uses
         for m in _IMPORT_RE.finditer(text):
@@ -231,7 +244,9 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                 exported = bool(m.group("export"))
                 is_default = "default" in m.groupdict() and bool(m.groupdict().get("default"))
                 if not is_default and name not in _FRAMEWORK_NAMES:
-                    refs = git.count_word_outside(changes.repo_root, name, skip=(f.path, no))
+                    end = _body_end(clean, line_start(clean, no), m)
+                    refs = git.count_word_outside(changes.repo_root, name, skip=(f.path, no, end),
+                                                  ignore=changes.ignore_paths)
                     if refs == 0:
                         findings.append(Finding(
                             id=ids(), kind="never_called", file=f.path, line=no, symbol=name,

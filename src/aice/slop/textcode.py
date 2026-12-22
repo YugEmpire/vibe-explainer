@@ -73,6 +73,49 @@ def matching_brace(clean: str, open_index: int) -> int:
     return -1
 
 
+def block_end_line(clean: str, start: int, limit: int = 600) -> int | None:
+    """Last line of the { ... } body of the definition whose name ends at `start`.
+    None when the definition has no braced body (`const f = x => x + 1`,
+    Kotlin's `fun f() = 1`), or none can be found nearby, so callers only
+    skip the definition line itself."""
+    depth = 0
+    stop = min(len(clean), start + limit)
+    k = start
+    while k < stop:
+        ch = clean[k]
+        if ch in "([<":
+            depth += 1
+        elif ch in ")]>" and depth > 0 and not (ch == ">" and clean[k - 1] in "-="):
+            depth -= 1
+        elif depth == 0:
+            if ch == "{":
+                close = matching_brace(clean, k)
+                return line_of(clean, close) if close != -1 else None
+            if ch == ";":
+                return None
+            if ch == "=":
+                nxt = clean[k + 1] if k + 1 < len(clean) else ""
+                if nxt != ">":
+                    return None  # expression body, e.g. `fun f() = 1` or `const f = 1`
+                rest = clean[k + 2:stop].lstrip()
+                if not rest.startswith("{"):
+                    return None  # arrow with an expression body
+                k += 1
+        k += 1
+    return None
+
+
+def line_start(text: str, line_no: int) -> int:
+    """Index of the first character of 1-based line `line_no`."""
+    idx = 0
+    for _ in range(line_no - 1):
+        nxt = text.find("\n", idx)
+        if nxt == -1:
+            return len(text)
+        idx = nxt + 1
+    return idx
+
+
 def line_of(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
 

@@ -225,7 +225,7 @@ def summary(r: Report, html_name: str) -> dict:
         "safe_to_remove": sum(1 for f in r.findings if f.safety == "safe_to_remove"),
         "check_first": sum(1 for f in r.findings if f.safety == "check_first"),
         "keep": sum(1 for f in r.findings if f.safety == "keep"),
-        "paths": [f.display_path for f in r.changes.files[:3]],
+        "paths": [f.display_path for f in r.changes.files[:200]],
         "high_mismatches": sum(1 for m in mms if m.get("severity") == "high"),
         "agent": r.changes.agent,
         "explained": r.explanation is not None,
@@ -235,7 +235,7 @@ def summary(r: Report, html_name: str) -> dict:
 def _index_title(d: dict) -> str:
     if d.get("prompt"):
         return d["prompt"]
-    paths = d.get("paths") or []
+    paths = (d.get("paths") or [])[:3]
     more = d.get("files", 0) - len(paths)
     files = ", ".join(paths) + (f" and {more} more" if more > 0 else "")
     return "No prompt given" + (f" · {files}" if files else "")

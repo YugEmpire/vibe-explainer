@@ -222,6 +222,12 @@ def cmd_explain(args) -> int:
         diff_text = git.diff_trees(root, before, git.snapshot(root))
     changes = ChangeSet(prompts=[prompt] if prompt else [], files=parse_unified_diff(diff_text),
                         repo_root=root, agent=args.agent, raw_diff=diff_text)
+    if args.diff_file:
+        try:
+            rel = Path(args.diff_file).resolve().relative_to(Path(root).resolve())
+            changes.ignore_paths.append(rel.as_posix())
+        except ValueError:
+            pass  # the diff file lives outside the project, so the search never sees it
     if not changes.files:
         print("Nothing has changed since " + (args.base if not args.diff_file else "that diff") + ", so there's nothing to explain.")
         return 0
@@ -303,7 +309,21 @@ def cmd_doctor(_args) -> int:
     api = AnthropicProvider()
     cli = ClaudeCliProvider()
     print(("  OK   " if api.available() else "  --   ") + "Anthropic API (SDK + key or `ant auth login`)")
-    print(("  OK   " if cli.available() else "  --   ") + "Claude Code CLI (`claude`) for explanations with your Claude login")
+    if shutil.which("claude") is None:
+        print("  --   Claude Code CLI (`claude`) not found (optional: it lets explanations use your Claude login)")
+    else:
+        state = cli.signed_in()
+        if state is True:
+            line(True, "Claude Code CLI (`claude`) is signed in, so explanations can use your Claude login")
+        elif state is False:
+            text = "Claude Code CLI (`claude`) is installed but not signed in: run `claude auth login`"
+            if api.available():
+                print("  --   " + text + " (not needed while the Anthropic API works)")
+            else:
+                line(False, text)
+        else:
+            print("  ??   Claude Code CLI (`claude`) found, but its sign-in couldn't be checked: "
+                  "run `claude auth status`")
     try:
         p = choose_provider()
         print(f"  ->   AI explanations will use: {p.name}" + ("" if p.name != "none" else

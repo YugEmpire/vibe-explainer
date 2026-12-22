@@ -12,6 +12,7 @@ Override with AICE_PROVIDER=anthropic|claude-cli|none, AICE_MODEL, AICE_EFFORT.
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -130,7 +131,29 @@ class ClaudeCliProvider(Provider):
         self._runner = runner or subprocess.run
 
     def available(self) -> bool:
-        return shutil.which("claude") is not None or self._runner is not subprocess.run
+        if self._runner is not subprocess.run:
+            return True
+        return shutil.which("claude") is not None and self.signed_in() is not False
+
+    def signed_in(self) -> bool | None:
+        """True or False from `claude auth status`; None when it can't tell (older Claude Code)."""
+        if hasattr(self, "_signed_in"):
+            return self._signed_in
+        state = None
+        exe = shutil.which("claude")
+        if exe or self._runner is not subprocess.run:
+            try:
+                proc = self._runner(
+                    [exe or "claude", "auth", "status"], capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=20, cwd=tempfile.gettempdir(),
+                )
+                data = json.loads(proc.stdout or "")
+                if isinstance(data, dict) and isinstance(data.get("loggedIn"), bool):
+                    state = data["loggedIn"]
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                state = None
+        self._signed_in = state
+        return state
 
     def complete(self, user_message: str) -> AiResult:
         cmd = [
@@ -156,7 +179,10 @@ class ClaudeCliProvider(Provider):
         except OSError as exc:
             raise ProviderError(f"Couldn't start Claude Code: {exc}") from exc
         if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or [""]
+            text = (proc.stderr or proc.stdout or "")
+            if re.search(r"log ?in|logged out|not signed in|authenticat|/login", text, re.I):
+                raise ProviderError("Claude Code isn't signed in. Run `claude auth login`, then try again.")
+            detail = text.strip().splitlines()[-1:] or [""]
             raise ProviderError(f"Claude Code couldn't answer: {detail[0][:300]}")
         try:
             envelope = json.loads(proc.stdout)

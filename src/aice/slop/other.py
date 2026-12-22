@@ -13,7 +13,7 @@ from pathlib import PurePosixPath
 
 from .. import git
 from ..models import ChangeSet, Finding
-from .textcode import blank_strings_and_comments, line_of
+from .textcode import blank_strings_and_comments, block_end_line, line_of
 
 EXT = {
     ".go": "go", ".rs": "rs", ".java": "java", ".kt": "kt", ".kts": "kt", ".cs": "cs",
@@ -195,7 +195,9 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
             if "@Override" in line_text or "@Override" in prev or "override" in line_text.split("fun")[0] \
                     or "#[test]" in prev or "@Test" in prev:
                 continue
-            refs = git.count_word_outside(changes.repo_root, name, skip=(f.path, def_line))
+            end = block_end_line(clean, m.end("name")) if lang != "rb" else None
+            refs = git.count_word_outside(changes.repo_root, name, skip=(f.path, def_line, end),
+                                          ignore=changes.ignore_paths)
             if refs != 0:
                 continue
             safety, reason = _func_safety(lang, m, name, line_text)
