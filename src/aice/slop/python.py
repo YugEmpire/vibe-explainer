@@ -126,6 +126,7 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
         lines = source.splitlines()
         used = _used_names(tree)
         is_init = PurePosixPath(f.path).name == "__init__.py"
+        test_file = "/test" in f.path or f.path.startswith("test") or PurePosixPath(f.path).name.startswith("test_")
         parents: dict[ast.AST, ast.AST] = {}
         for parent in ast.walk(tree):
             for child in ast.iter_child_nodes(parent):
@@ -209,7 +210,7 @@ def scan(changes: ChangeSet, ids) -> list[Finding]:
                             bodies.setdefault(key, (f.path, node.lineno, name))
 
             # 5. Leftover debug output: print(), breakpoint(), pdb.set_trace()
-            if isinstance(node, ast.Call) and node.lineno in added and not is_test:
+            if isinstance(node, ast.Call) and node.lineno in added and not test_file:
                 fn = node.func
                 fname = fn.id if isinstance(fn, ast.Name) else (
                     f"{fn.value.id}.{fn.attr}" if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)

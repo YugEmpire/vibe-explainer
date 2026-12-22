@@ -120,3 +120,22 @@ def test_explain_without_prompt_gives_a_tip(repo, capsys):
     assert "--prompt" in capsys.readouterr().err
     record = json.loads(next((repo.root / ".explainer" / "reports").glob("*.json")).read_text())
     assert record["paths"] == ["a.py"] and record["keep"] == 0
+
+
+def test_print_check_works_when_the_file_has_no_function_before_the_call(repo):
+    # Regression: the print check crashed when a call came before any function in the walk.
+    before = snap(repo)
+    repo.write("script.py", 'print("DEBUG start")\nVALUE = 1\n')
+    found = slop.scan(changes_between(repo, before))
+    assert not [f for f in found if f.kind == "scanner_error"]
+    assert [f.line for f in found if f.kind == "debug_leftover"] == [1]
+
+
+def test_scanners_dont_crash_on_this_repos_own_source(repo):
+    import shutil
+    from pathlib import Path
+    before = snap(repo)
+    src = Path(__file__).resolve().parents[1] / "src" / "aice"
+    shutil.copytree(src, repo.root / "src" / "aice")
+    found = slop.scan(changes_between(repo, before))
+    assert not [f for f in found if f.kind == "scanner_error"], [f.evidence for f in found if f.kind == "scanner_error"]
